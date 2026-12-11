@@ -1,0 +1,2 @@
+{ "name": "pod-tools", "private": true, "type": "module",
+  "dependencies": { "@angular/compiler": "^20.3.0", "@babel/parser": "^7.28.0", "parse5": "^7.3.0", "semver": "^7.7.0", "typescript": "~5.9.0" } }

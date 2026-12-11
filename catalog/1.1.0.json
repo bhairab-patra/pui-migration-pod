@@ -1,0 +1,2772 @@
+{
+  "library": "@solifi/platform-ui-lib",
+  "version": "1.1.0",
+  "peerDependencies": {
+    "@angular/common": "^20.0.0",
+    "@angular/core": "^20.0.0",
+    "@angular/forms": "^20.0.0",
+    "@angular/platform-browser": "^20.0.0",
+    "@angular/router": "^20.0.0",
+    "rxjs": "^7.4.0"
+  },
+  "components": [
+    {
+      "name": "PuiAccordionComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-accordion",
+      "inputs": [
+        {
+          "name": "items",
+          "type": "AccordionItem[]"
+        },
+        {
+          "name": "allowMultiple",
+          "type": "boolean"
+        },
+        {
+          "name": "variant",
+          "type": "AccordionVariant"
+        },
+        {
+          "name": "openIds",
+          "type": "(string | number)[]"
+        }
+      ],
+      "outputs": [
+        "openIdsChange",
+        "itemToggle"
+      ],
+      "replaces": [
+        "mat-accordion",
+        "class:accordion"
+      ]
+    },
+    {
+      "name": "PuiAppShellComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-app-shell",
+      "inputs": [
+        {
+          "name": "showHeader",
+          "type": "unknown"
+        },
+        {
+          "name": "headerAppTitle",
+          "type": "string"
+        },
+        {
+          "name": "headerAppSubtitle",
+          "type": "string"
+        },
+        {
+          "name": "headerLogoUrl",
+          "type": "string"
+        },
+        {
+          "name": "headerLogoText",
+          "type": "string"
+        },
+        {
+          "name": "headerBgColor",
+          "type": "string"
+        },
+        {
+          "name": "headerTextColor",
+          "type": "string"
+        },
+        {
+          "name": "showHeaderLogo",
+          "type": "unknown"
+        },
+        {
+          "name": "showHeaderHeading",
+          "type": "unknown"
+        },
+        {
+          "name": "showHeaderSearch",
+          "type": "unknown"
+        },
+        {
+          "name": "showHeaderUser",
+          "type": "unknown"
+        },
+        {
+          "name": "headerAvatarMode",
+          "type": "'menu' | 'plain'"
+        },
+        {
+          "name": "headerUserName",
+          "type": "string"
+        },
+        {
+          "name": "headerUserEmail",
+          "type": "string"
+        },
+        {
+          "name": "headerUserRole",
+          "type": "string"
+        },
+        {
+          "name": "headerAvatarIcon",
+          "type": "unknown"
+        },
+        {
+          "name": "headerGreeting",
+          "type": "string"
+        },
+        {
+          "name": "headerUserSubtext",
+          "type": "string"
+        },
+        {
+          "name": "headerAvatarUrl",
+          "type": "string"
+        },
+        {
+          "name": "headerAvatarColor",
+          "type": "string"
+        },
+        {
+          "name": "headerAvatarTextColor",
+          "type": "string"
+        },
+        {
+          "name": "showHeaderHamburger",
+          "type": "unknown"
+        },
+        {
+          "name": "showHeaderHelp",
+          "type": "unknown"
+        },
+        {
+          "name": "headerNavLinks",
+          "type": "unknown"
+        },
+        {
+          "name": "headerSuggestions",
+          "type": "unknown"
+        },
+        {
+          "name": "headerMenuItems",
+          "type": "unknown"
+        },
+        {
+          "name": "headerBadge",
+          "type": "unknown"
+        },
+        {
+          "name": "sidebarGroups",
+          "type": "unknown"
+        },
+        {
+          "name": "sidebarActiveId",
+          "type": "string"
+        },
+        {
+          "name": "sidebarBrandName",
+          "type": "string"
+        },
+        {
+          "name": "sidebarLogo",
+          "type": "string"
+        },
+        {
+          "name": "sidebarLogoUrl",
+          "type": "string"
+        },
+        {
+          "name": "sidebarBgColor",
+          "type": "string"
+        },
+        {
+          "name": "sidebarTextColor",
+          "type": "string"
+        },
+        {
+          "name": "sidebarActiveColor",
+          "type": "string"
+        },
+        {
+          "name": "showSidebarBrand",
+          "type": "unknown"
+        },
+        {
+          "name": "sidebarCollapsed",
+          "type": "unknown"
+        },
+        {
+          "name": "showSidebar",
+          "type": "unknown"
+        },
+        {
+          "name": "sidebarWidth",
+          "type": "number"
+        },
+        {
+          "name": "sidebarCollapsedWidth",
+          "type": "number"
+        },
+        {
+          "name": "sidebarTheme",
+          "type": "unknown"
+        },
+        {
+          "name": "showSidebarUser",
+          "type": "unknown"
+        },
+        {
+          "name": "sidebarUserName",
+          "type": "string"
+        },
+        {
+          "name": "sidebarUserEmail",
+          "type": "string"
+        },
+        {
+          "name": "sidebarUserInitials",
+          "type": "string"
+        },
+        {
+          "name": "sidebarUserAvatarUrl",
+          "type": "string"
+        },
+        {
+          "name": "sidebarUserMenuItems",
+          "type": "unknown"
+        },
+        {
+          "name": "pageTitle",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        "headerHamburgerToggle",
+        "headerSearchClick",
+        "headerSearchOpenChange",
+        "headerHelpClick",
+        "headerSuggestionSelect",
+        "headerSearchQuery",
+        "headerMenuAction",
+        "headerLogoClick",
+        "sidebarLogoClick",
+        "sidebarItemSelect",
+        "sidebarCollapsedChange",
+        "sidebarUserMenuSelect"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiAvatarComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-avatar",
+      "inputs": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "email",
+          "type": "string"
+        },
+        {
+          "name": "avatarUrl",
+          "type": "string"
+        },
+        {
+          "name": "avatarIcon",
+          "type": "unknown"
+        },
+        {
+          "name": "size",
+          "type": "AvatarSize"
+        },
+        {
+          "name": "greeting",
+          "type": "string"
+        },
+        {
+          "name": "greetingSubtitle",
+          "type": "string"
+        },
+        {
+          "name": "collapsed",
+          "type": "unknown"
+        },
+        {
+          "name": "menuItems",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "menuAction",
+        "openChange"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "BadgeComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-badge",
+      "inputs": [
+        {
+          "name": "variant",
+          "type": "BadgeVariant"
+        },
+        {
+          "name": "color",
+          "type": "BadgeColor"
+        },
+        {
+          "name": "size",
+          "type": "BadgeSize"
+        },
+        {
+          "name": "icon",
+          "type": "string"
+        },
+        {
+          "name": "dot",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [],
+      "replaces": [
+        "class:badge"
+      ]
+    },
+    {
+      "name": "PuiBrandLogoComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-brand-logo",
+      "inputs": [],
+      "outputs": [],
+      "replaces": []
+    },
+    {
+      "name": "BreadcrumbComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-breadcrumb",
+      "inputs": [
+        {
+          "name": "items",
+          "type": "BreadcrumbItem[]"
+        },
+        {
+          "name": "separator",
+          "type": "BreadcrumbSeparator"
+        },
+        {
+          "name": "ariaLabel",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "replaces": [
+        "class:breadcrumb"
+      ]
+    },
+    {
+      "name": "ButtonComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-button",
+      "inputs": [
+        {
+          "name": "variant",
+          "type": "ButtonVariant"
+        },
+        {
+          "name": "size",
+          "type": "ButtonSize"
+        },
+        {
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "name": "loading",
+          "type": "boolean"
+        },
+        {
+          "name": "fullWidth",
+          "type": "boolean"
+        },
+        {
+          "name": "type",
+          "type": "'button' | 'submit' | 'reset'"
+        },
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "forceState",
+          "type": "'hover' | 'focus'"
+        }
+      ],
+      "outputs": [
+        "buttonClick",
+        "buttonFocus",
+        "buttonBlur",
+        "buttonHover",
+        "buttonLeave"
+      ],
+      "replaces": [
+        "button",
+        "a:button",
+        "input:button",
+        "input:submit",
+        "input:reset",
+        "mat-button",
+        "p-button"
+      ]
+    },
+    {
+      "name": "CardComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-card",
+      "inputs": [
+        {
+          "name": "data",
+          "type": "CardData"
+        },
+        {
+          "name": "variant",
+          "type": "CardVariant"
+        },
+        {
+          "name": "size",
+          "type": "CardSize"
+        },
+        {
+          "name": "elevated",
+          "type": "boolean"
+        },
+        {
+          "name": "clickable",
+          "type": "boolean"
+        },
+        {
+          "name": "fullWidth",
+          "type": "boolean"
+        },
+        {
+          "name": "accent",
+          "type": "boolean"
+        },
+        {
+          "name": "divided",
+          "type": "unknown"
+        },
+        {
+          "name": "cardClass",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        "cardClick"
+      ],
+      "replaces": [
+        "mat-card",
+        "p-card",
+        "class:card"
+      ]
+    },
+    {
+      "name": "PuiCheckboxComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-checkbox",
+      "inputs": [
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "error",
+          "type": "string"
+        },
+        {
+          "name": "hint",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "FormSize"
+        },
+        {
+          "name": "checked",
+          "type": "unknown"
+        },
+        {
+          "name": "indeterminate",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "required",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "checkedChange",
+        "changed"
+      ],
+      "replaces": [
+        "input:checkbox",
+        "mat-checkbox",
+        "p-checkbox"
+      ]
+    },
+    {
+      "name": "PuiComboboxComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-combobox",
+      "inputs": [
+        {
+          "name": "options",
+          "type": "unknown"
+        },
+        {
+          "name": "value",
+          "type": "unknown"
+        },
+        {
+          "name": "placeholder",
+          "type": "unknown"
+        },
+        {
+          "name": "size",
+          "type": "unknown"
+        },
+        {
+          "name": "searchable",
+          "type": "unknown"
+        },
+        {
+          "name": "clearable",
+          "type": "unknown"
+        },
+        {
+          "name": "allowFreeText",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "error",
+          "type": "unknown"
+        },
+        {
+          "name": "hint",
+          "type": "unknown"
+        },
+        {
+          "name": "label",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valueChange",
+        "change"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiConfirmDialogComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-confirm-dialog",
+      "inputs": [
+        {
+          "name": "open",
+          "type": "unknown"
+        },
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "message",
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "type": "string"
+        },
+        {
+          "name": "confirmLabel",
+          "type": "string"
+        },
+        {
+          "name": "cancelLabel",
+          "type": "string"
+        },
+        {
+          "name": "tone",
+          "type": "'danger' | 'warning' | 'success'"
+        },
+        {
+          "name": "closeOnBackdrop",
+          "type": "boolean"
+        }
+      ],
+      "outputs": [
+        "confirmed",
+        "cancelled",
+        "closed"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiContextMenuComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-context-menu",
+      "inputs": [
+        {
+          "name": "items",
+          "type": "MenuItem[]"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "menuSelect",
+        "openChange"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiDataTableComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-data-table",
+      "inputs": [
+        {
+          "name": "columns",
+          "type": "unknown"
+        },
+        {
+          "name": "data",
+          "type": "unknown"
+        },
+        {
+          "name": "sortable",
+          "type": "unknown"
+        },
+        {
+          "name": "searchable",
+          "type": "unknown"
+        },
+        {
+          "name": "paginated",
+          "type": "unknown"
+        },
+        {
+          "name": "stickyHeader",
+          "type": "unknown"
+        },
+        {
+          "name": "striped",
+          "type": "unknown"
+        },
+        {
+          "name": "selectable",
+          "type": "unknown"
+        },
+        {
+          "name": "loading",
+          "type": "unknown"
+        },
+        {
+          "name": "heading",
+          "type": "string"
+        },
+        {
+          "name": "headingIcon",
+          "type": "string"
+        },
+        {
+          "name": "emptyTitle",
+          "type": "string"
+        },
+        {
+          "name": "emptyDescription",
+          "type": "string"
+        },
+        {
+          "name": "pageSize",
+          "type": "unknown"
+        },
+        {
+          "name": "maxHeight",
+          "type": "unknown"
+        },
+        {
+          "name": "paginationAlign",
+          "type": "'start' | 'center' | 'end'"
+        },
+        {
+          "name": "showRowInfo",
+          "type": "unknown"
+        },
+        {
+          "name": "actions",
+          "type": "unknown"
+        },
+        {
+          "name": "tooltipPosition",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "sortChange",
+        "pageChange",
+        "searchChange",
+        "rowClick",
+        "selectionChange",
+        "actionClick"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiDatepickerComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-datepicker",
+      "inputs": [
+        {
+          "name": "value",
+          "type": "unknown"
+        },
+        {
+          "name": "range",
+          "type": "unknown"
+        },
+        {
+          "name": "mode",
+          "type": "unknown"
+        },
+        {
+          "name": "min",
+          "type": "unknown"
+        },
+        {
+          "name": "max",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "clearable",
+          "type": "unknown"
+        },
+        {
+          "name": "placeholder",
+          "type": "unknown"
+        },
+        {
+          "name": "format",
+          "type": "unknown"
+        },
+        {
+          "name": "label",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valueChange",
+        "rangeChange",
+        "change"
+      ],
+      "replaces": [
+        "input:date",
+        "mat-datepicker"
+      ]
+    },
+    {
+      "name": "PuiDropzoneComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-dropzone",
+      "inputs": [
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "hint",
+          "type": "string"
+        },
+        {
+          "name": "accept",
+          "type": "string"
+        },
+        {
+          "name": "maxSizeMB",
+          "type": "number | null"
+        },
+        {
+          "name": "multiple",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "showFileList",
+          "type": "unknown"
+        },
+        {
+          "name": "files",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "filesChange",
+        "filesAdded",
+        "fileRemove",
+        "rejected"
+      ],
+      "replaces": [
+        "input:file"
+      ]
+    },
+    {
+      "name": "PuiEditableTableComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-editable-table",
+      "inputs": [
+        {
+          "name": "columns",
+          "type": "unknown"
+        },
+        {
+          "name": "data",
+          "type": "unknown"
+        },
+        {
+          "name": "maxHeight",
+          "type": "unknown"
+        },
+        {
+          "name": "heading",
+          "type": "string"
+        },
+        {
+          "name": "loading",
+          "type": "unknown"
+        },
+        {
+          "name": "confirmDelete",
+          "type": "unknown"
+        },
+        {
+          "name": "showEditAction",
+          "type": "unknown"
+        },
+        {
+          "name": "showDeleteAction",
+          "type": "unknown"
+        },
+        {
+          "name": "rowActions",
+          "type": "unknown"
+        },
+        {
+          "name": "searchable",
+          "type": "unknown"
+        },
+        {
+          "name": "striped",
+          "type": "unknown"
+        },
+        {
+          "name": "stickyHeader",
+          "type": "unknown"
+        },
+        {
+          "name": "pagination",
+          "type": "unknown"
+        },
+        {
+          "name": "pageSize",
+          "type": "unknown"
+        },
+        {
+          "name": "paginationAlign",
+          "type": "'start' | 'center' | 'end'"
+        },
+        {
+          "name": "showRowInfo",
+          "type": "unknown"
+        },
+        {
+          "name": "tooltipPosition",
+          "type": "unknown"
+        },
+        {
+          "name": "showToast",
+          "type": "unknown"
+        },
+        {
+          "name": "saveToastMessage",
+          "type": "string"
+        },
+        {
+          "name": "deleteToastMessage",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        "rowSave",
+        "rowDelete",
+        "rowEdit",
+        "searchChange",
+        "sortChange",
+        "actionClick"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiEmptyStateComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-empty-state",
+      "inputs": [
+        {
+          "name": "icon",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "EmptyStateSize"
+        }
+      ],
+      "outputs": [],
+      "replaces": []
+    },
+    {
+      "name": "PuiExpandableTableComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-expandable-table",
+      "inputs": [
+        {
+          "name": "columns",
+          "type": "unknown"
+        },
+        {
+          "name": "data",
+          "type": "unknown"
+        },
+        {
+          "name": "sortable",
+          "type": "unknown"
+        },
+        {
+          "name": "searchable",
+          "type": "unknown"
+        },
+        {
+          "name": "paginated",
+          "type": "unknown"
+        },
+        {
+          "name": "stickyHeader",
+          "type": "unknown"
+        },
+        {
+          "name": "striped",
+          "type": "unknown"
+        },
+        {
+          "name": "selectable",
+          "type": "unknown"
+        },
+        {
+          "name": "loading",
+          "type": "unknown"
+        },
+        {
+          "name": "expandable",
+          "type": "unknown"
+        },
+        {
+          "name": "heading",
+          "type": "string"
+        },
+        {
+          "name": "headingIcon",
+          "type": "string"
+        },
+        {
+          "name": "emptyTitle",
+          "type": "string"
+        },
+        {
+          "name": "emptyDescription",
+          "type": "string"
+        },
+        {
+          "name": "expandTitle",
+          "type": "string"
+        },
+        {
+          "name": "expandDataKey",
+          "type": "string"
+        },
+        {
+          "name": "expandColumns",
+          "type": "unknown"
+        },
+        {
+          "name": "pageSize",
+          "type": "unknown"
+        },
+        {
+          "name": "maxHeight",
+          "type": "unknown"
+        },
+        {
+          "name": "paginationAlign",
+          "type": "'start' | 'center' | 'end'"
+        },
+        {
+          "name": "showRowInfo",
+          "type": "unknown"
+        },
+        {
+          "name": "actions",
+          "type": "unknown"
+        },
+        {
+          "name": "tooltipPosition",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "sortChange",
+        "pageChange",
+        "searchChange",
+        "rowClick",
+        "selectionChange",
+        "actionClick",
+        "rowExpand",
+        "rowCollapse"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "FileUploadButtonComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-file-button",
+      "inputs": [
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "placeholder",
+          "type": "string"
+        },
+        {
+          "name": "fileTypesLabel",
+          "type": "string"
+        },
+        {
+          "name": "accept",
+          "type": "string"
+        },
+        {
+          "name": "multiple",
+          "type": "boolean"
+        },
+        {
+          "name": "disabled",
+          "type": "boolean"
+        }
+      ],
+      "outputs": [
+        "fileSelected",
+        "buttonClick"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiFilterPanelComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-filter-panel",
+      "inputs": [
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "filters",
+          "type": "unknown"
+        },
+        {
+          "name": "values",
+          "type": "unknown"
+        },
+        {
+          "name": "showActions",
+          "type": "unknown"
+        },
+        {
+          "name": "inline",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valuesChange",
+        "applied",
+        "reset",
+        "cleared"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiFormDialogComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-form-dialog",
+      "inputs": [
+        {
+          "name": "open",
+          "type": "unknown"
+        },
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "saveLabel",
+          "type": "string"
+        },
+        {
+          "name": "cancelLabel",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "'sm' | 'md' | 'lg'"
+        },
+        {
+          "name": "closeOnBackdrop",
+          "type": "boolean"
+        },
+        {
+          "name": "confirmDiscard",
+          "type": "unknown"
+        },
+        {
+          "name": "discardTitle",
+          "type": "string"
+        },
+        {
+          "name": "discardMessage",
+          "type": "string"
+        },
+        {
+          "name": "discardLabel",
+          "type": "string"
+        },
+        {
+          "name": "keepEditingLabel",
+          "type": "string"
+        },
+        {
+          "name": "fields",
+          "type": "unknown"
+        },
+        {
+          "name": "data",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "save",
+        "cancel",
+        "closed"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "HeaderComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-header",
+      "inputs": [
+        {
+          "name": "appTitle",
+          "type": "string"
+        },
+        {
+          "name": "appSubtitle",
+          "type": "string"
+        },
+        {
+          "name": "logoText",
+          "type": "string"
+        },
+        {
+          "name": "logoUrl",
+          "type": "string"
+        },
+        {
+          "name": "defaultLogo",
+          "type": "unknown"
+        },
+        {
+          "name": "bgColor",
+          "type": "string"
+        },
+        {
+          "name": "textColor",
+          "type": "string"
+        },
+        {
+          "name": "userName",
+          "type": "string"
+        },
+        {
+          "name": "userEmail",
+          "type": "string"
+        },
+        {
+          "name": "greeting",
+          "type": "string"
+        },
+        {
+          "name": "userSubtext",
+          "type": "string"
+        },
+        {
+          "name": "avatarUrl",
+          "type": "string"
+        },
+        {
+          "name": "avatarColor",
+          "type": "string"
+        },
+        {
+          "name": "avatarTextColor",
+          "type": "string"
+        },
+        {
+          "name": "userRole",
+          "type": "string"
+        },
+        {
+          "name": "hasLogoSlot",
+          "type": "boolean"
+        },
+        {
+          "name": "avatarIcon",
+          "type": "unknown"
+        },
+        {
+          "name": "showLogo",
+          "type": "unknown"
+        },
+        {
+          "name": "showHeading",
+          "type": "unknown"
+        },
+        {
+          "name": "showUser",
+          "type": "unknown"
+        },
+        {
+          "name": "avatarMode",
+          "type": "'menu' | 'plain'"
+        },
+        {
+          "name": "showHamburger",
+          "type": "unknown"
+        },
+        {
+          "name": "hamburgerOpen",
+          "type": "unknown"
+        },
+        {
+          "name": "showHelp",
+          "type": "unknown"
+        },
+        {
+          "name": "showSearch",
+          "type": "unknown"
+        },
+        {
+          "name": "suggestions",
+          "type": "unknown"
+        },
+        {
+          "name": "badge",
+          "type": "unknown"
+        },
+        {
+          "name": "navLinks",
+          "type": "unknown"
+        },
+        {
+          "name": "menuItems",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "logoClick",
+        "hamburgerToggle",
+        "searchClick",
+        "searchOpenChange",
+        "searchQuery",
+        "suggestionSelect",
+        "menuAction",
+        "helpClick"
+      ],
+      "replaces": [
+        "header"
+      ]
+    },
+    {
+      "name": "HeroCardComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-hero-card",
+      "inputs": [
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "type": "string | number"
+        },
+        {
+          "name": "tone",
+          "type": "HeroCardTone"
+        },
+        {
+          "name": "trend",
+          "type": "HeroCardTrend"
+        },
+        {
+          "name": "trendValue",
+          "type": "string"
+        },
+        {
+          "name": "trendLabel",
+          "type": "string"
+        },
+        {
+          "name": "actionLabel",
+          "type": "string"
+        },
+        {
+          "name": "chart",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "actionClick"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "HeroCardLinkComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-hero-card-link",
+      "inputs": [
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "type": "string"
+        },
+        {
+          "name": "image",
+          "type": "string"
+        },
+        {
+          "name": "imageAlt",
+          "type": "string"
+        },
+        {
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "name": "target",
+          "type": "string"
+        },
+        {
+          "name": "ariaLabel",
+          "type": "string"
+        },
+        {
+          "name": "actionIcon",
+          "type": "string"
+        },
+        {
+          "name": "forceState",
+          "type": "HeroCardLinkState"
+        },
+        {
+          "name": "showIndicator",
+          "type": "unknown"
+        },
+        {
+          "name": "showAction",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "cardClick"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "IconComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-icon",
+      "inputs": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "IconSize"
+        },
+        {
+          "name": "color",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "replaces": [
+        "mat-icon"
+      ]
+    },
+    {
+      "name": "IconButtonComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-icon-button",
+      "inputs": [
+        {
+          "name": "icon",
+          "type": "string"
+        },
+        {
+          "name": "variant",
+          "type": "IconButtonVariant"
+        },
+        {
+          "name": "size",
+          "type": "IconButtonSize"
+        },
+        {
+          "name": "shape",
+          "type": "IconButtonShape"
+        },
+        {
+          "name": "disabled",
+          "type": "boolean"
+        },
+        {
+          "name": "forceState",
+          "type": "'hover' | 'focus'"
+        },
+        {
+          "name": "type",
+          "type": "'button' | 'submit' | 'reset'"
+        },
+        {
+          "name": "ariaLabel",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        "buttonClick"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "IconLinkComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-icon-link",
+      "inputs": [
+        {
+          "name": "icon",
+          "type": "string"
+        },
+        {
+          "name": "trailingIcon",
+          "type": "string"
+        },
+        {
+          "name": "href",
+          "type": "string"
+        },
+        {
+          "name": "target",
+          "type": "string"
+        },
+        {
+          "name": "ariaLabel",
+          "type": "string"
+        },
+        {
+          "name": "forceState",
+          "type": "IconLinkState"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "linkClick"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiInputComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-input",
+      "inputs": [
+        {
+          "name": "value",
+          "type": "unknown"
+        },
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "placeholder",
+          "type": "string"
+        },
+        {
+          "name": "type",
+          "type": "InputType"
+        },
+        {
+          "name": "size",
+          "type": "FormSize"
+        },
+        {
+          "name": "error",
+          "type": "string"
+        },
+        {
+          "name": "hint",
+          "type": "string"
+        },
+        {
+          "name": "prefixIcon",
+          "type": "string"
+        },
+        {
+          "name": "suffixIcon",
+          "type": "string"
+        },
+        {
+          "name": "autocomplete",
+          "type": "string"
+        },
+        {
+          "name": "pattern",
+          "type": "string"
+        },
+        {
+          "name": "validateEmail",
+          "type": "unknown"
+        },
+        {
+          "name": "minLength",
+          "type": "unknown"
+        },
+        {
+          "name": "noNumbers",
+          "type": "unknown"
+        },
+        {
+          "name": "noSpaces",
+          "type": "unknown"
+        },
+        {
+          "name": "lettersOnly",
+          "type": "unknown"
+        },
+        {
+          "name": "textCase",
+          "type": "'upper' | 'lower' | 'any'"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "readonly",
+          "type": "unknown"
+        },
+        {
+          "name": "required",
+          "type": "unknown"
+        },
+        {
+          "name": "showCount",
+          "type": "unknown"
+        },
+        {
+          "name": "clearable",
+          "type": "unknown"
+        },
+        {
+          "name": "maxLength",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valueChange",
+        "inputChange",
+        "blurred",
+        "validityChange"
+      ],
+      "replaces": [
+        "input:text",
+        "input:email",
+        "input:password",
+        "input:number",
+        "input:tel",
+        "input:url"
+      ]
+    },
+    {
+      "name": "LabelComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-label",
+      "inputs": [
+        {
+          "name": "text",
+          "type": "string"
+        },
+        {
+          "name": "required",
+          "type": "unknown"
+        },
+        {
+          "name": "showInfo",
+          "type": "unknown"
+        },
+        {
+          "name": "info",
+          "type": "string"
+        },
+        {
+          "name": "infoPosition",
+          "type": "TooltipPosition"
+        }
+      ],
+      "outputs": [],
+      "replaces": [
+        "label"
+      ]
+    },
+    {
+      "name": "PuiListComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-list",
+      "inputs": [
+        {
+          "name": "items",
+          "type": "ListItem[]"
+        },
+        {
+          "name": "variant",
+          "type": "ListVariant"
+        },
+        {
+          "name": "selectable",
+          "type": "boolean"
+        },
+        {
+          "name": "selectedId",
+          "type": "string | number | null"
+        },
+        {
+          "name": "textColor",
+          "type": "string"
+        },
+        {
+          "name": "activeColor",
+          "type": "string"
+        },
+        {
+          "name": "hoverColor",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        "itemSelect"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "MenuComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-menu",
+      "inputs": [
+        {
+          "name": "items",
+          "type": "unknown"
+        },
+        {
+          "name": "trigger",
+          "type": "string"
+        },
+        {
+          "name": "variant",
+          "type": "MenuVariant"
+        },
+        {
+          "name": "placement",
+          "type": "MenuPlacement"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "maxHeight",
+          "type": "unknown"
+        },
+        {
+          "name": "open",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "menuSelect"
+      ],
+      "replaces": [
+        "class:dropdown",
+        "mat-menu"
+      ]
+    },
+    {
+      "name": "ModalComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-modal",
+      "inputs": [
+        {
+          "name": "open",
+          "type": "unknown"
+        },
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "ModalSize"
+        },
+        {
+          "name": "closeOnBackdrop",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "closed"
+      ],
+      "replaces": [
+        "dialog",
+        "p-dialog",
+        "class:modal",
+        "class:dialog"
+      ]
+    },
+    {
+      "name": "PuiMultiSelectComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-multiselect",
+      "inputs": [
+        {
+          "name": "size",
+          "type": "unknown"
+        },
+        {
+          "name": "options",
+          "type": "unknown"
+        },
+        {
+          "name": "value",
+          "type": "unknown"
+        },
+        {
+          "name": "placeholder",
+          "type": "unknown"
+        },
+        {
+          "name": "searchable",
+          "type": "unknown"
+        },
+        {
+          "name": "showSelectAll",
+          "type": "unknown"
+        },
+        {
+          "name": "maxChips",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "error",
+          "type": "unknown"
+        },
+        {
+          "name": "hint",
+          "type": "unknown"
+        },
+        {
+          "name": "label",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valueChange",
+        "change"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiPaginationComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-pagination, pui-lib-simple-pagination",
+      "inputs": [
+        {
+          "name": "total",
+          "type": "unknown"
+        },
+        {
+          "name": "page",
+          "type": "unknown"
+        },
+        {
+          "name": "pageSize",
+          "type": "unknown"
+        },
+        {
+          "name": "maxVisible",
+          "type": "unknown"
+        },
+        {
+          "name": "align",
+          "type": "'start' | 'center' | 'end'"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "showInfo",
+          "type": "unknown"
+        },
+        {
+          "name": "showPageSelect",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "pageChange"
+      ],
+      "replaces": [
+        "mat-paginator",
+        "class:pagination"
+      ]
+    },
+    {
+      "name": "PuiPasswordInputComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-password-input",
+      "inputs": [
+        {
+          "name": "size",
+          "type": "unknown"
+        },
+        {
+          "name": "value",
+          "type": "unknown"
+        },
+        {
+          "name": "label",
+          "type": "unknown"
+        },
+        {
+          "name": "placeholder",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "showStrength",
+          "type": "unknown"
+        },
+        {
+          "name": "showRules",
+          "type": "unknown"
+        },
+        {
+          "name": "copyable",
+          "type": "unknown"
+        },
+        {
+          "name": "requireUpper",
+          "type": "unknown"
+        },
+        {
+          "name": "requireNumber",
+          "type": "unknown"
+        },
+        {
+          "name": "requireSpecial",
+          "type": "unknown"
+        },
+        {
+          "name": "minLength",
+          "type": "unknown"
+        },
+        {
+          "name": "autocomplete",
+          "type": "unknown"
+        },
+        {
+          "name": "error",
+          "type": "unknown"
+        },
+        {
+          "name": "hint",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valueChange",
+        "change",
+        "strengthChange"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiPopoverComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-popover",
+      "inputs": [
+        {
+          "name": "placement",
+          "type": "PopoverPlacement"
+        },
+        {
+          "name": "triggerMode",
+          "type": "PopoverTriggerMode"
+        },
+        {
+          "name": "showArrow",
+          "type": "boolean"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "open",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "openChange"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiRadioGroupComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-radio-group",
+      "inputs": [
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "error",
+          "type": "string"
+        },
+        {
+          "name": "hint",
+          "type": "string"
+        },
+        {
+          "name": "direction",
+          "type": "'vertical' | 'horizontal'"
+        },
+        {
+          "name": "groupName",
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "type": "unknown"
+        },
+        {
+          "name": "options",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "required",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valueChange",
+        "changed"
+      ],
+      "replaces": [
+        "input:radio"
+      ]
+    },
+    {
+      "name": "PuiSearchComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-search",
+      "inputs": [
+        {
+          "name": "placeholder",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "SearchSize"
+        },
+        {
+          "name": "value",
+          "type": "string"
+        },
+        {
+          "name": "debounce",
+          "type": "number"
+        },
+        {
+          "name": "minChars",
+          "type": "number"
+        },
+        {
+          "name": "shortcut",
+          "type": "string"
+        },
+        {
+          "name": "emptyText",
+          "type": "string"
+        },
+        {
+          "name": "maxRecent",
+          "type": "number"
+        },
+        {
+          "name": "suggestions",
+          "type": "unknown"
+        },
+        {
+          "name": "recentSearches",
+          "type": "unknown"
+        },
+        {
+          "name": "clearable",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "loading",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "searchChange",
+        "valueChange",
+        "suggestionSelected",
+        "cleared",
+        "submitted"
+      ],
+      "replaces": [
+        "input:search"
+      ]
+    },
+    {
+      "name": "PuiSelectComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-select",
+      "inputs": [
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "placeholder",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "FormSize"
+        },
+        {
+          "name": "error",
+          "type": "string"
+        },
+        {
+          "name": "hint",
+          "type": "string"
+        },
+        {
+          "name": "searchable",
+          "type": "boolean"
+        },
+        {
+          "name": "searchPlaceholder",
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "type": "unknown"
+        },
+        {
+          "name": "options",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "required",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valueChange",
+        "selectionChange"
+      ],
+      "replaces": [
+        "select",
+        "mat-select",
+        "p-select",
+        "p-dropdown",
+        "ng-select",
+        "class:select"
+      ]
+    },
+    {
+      "name": "SidePanelComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-side-panel",
+      "inputs": [
+        {
+          "name": "open",
+          "type": "boolean"
+        },
+        {
+          "name": "sideName",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "SidePanelSize"
+        },
+        {
+          "name": "closeOnBackdrop",
+          "type": "boolean"
+        },
+        {
+          "name": "steps",
+          "type": "SidePanelStep[]"
+        },
+        {
+          "name": "activeStepId",
+          "type": "string"
+        }
+      ],
+      "outputs": [
+        "closed",
+        "activeStepIdChange",
+        "nextStep",
+        "previousStep",
+        "finished"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiSidebarComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-sidebar",
+      "inputs": [
+        {
+          "name": "groups",
+          "type": "unknown"
+        },
+        {
+          "name": "activeId",
+          "type": "unknown"
+        },
+        {
+          "name": "brandName",
+          "type": "string"
+        },
+        {
+          "name": "logo",
+          "type": "string"
+        },
+        {
+          "name": "logoUrl",
+          "type": "string"
+        },
+        {
+          "name": "showBrand",
+          "type": "unknown"
+        },
+        {
+          "name": "showToggle",
+          "type": "unknown"
+        },
+        {
+          "name": "showUser",
+          "type": "unknown"
+        },
+        {
+          "name": "userName",
+          "type": "string"
+        },
+        {
+          "name": "userEmail",
+          "type": "string"
+        },
+        {
+          "name": "userInitials",
+          "type": "string"
+        },
+        {
+          "name": "userAvatarUrl",
+          "type": "string"
+        },
+        {
+          "name": "collapsed",
+          "type": "unknown"
+        },
+        {
+          "name": "showSidebar",
+          "type": "unknown"
+        },
+        {
+          "name": "width",
+          "type": "number"
+        },
+        {
+          "name": "collapsedWidth",
+          "type": "number"
+        },
+        {
+          "name": "theme",
+          "type": "unknown"
+        },
+        {
+          "name": "bgColor",
+          "type": "string"
+        },
+        {
+          "name": "textColor",
+          "type": "string"
+        },
+        {
+          "name": "activeColor",
+          "type": "string"
+        },
+        {
+          "name": "userMenuItems",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "itemSelect",
+        "collapsedChange",
+        "userMenuSelect",
+        "logoClick"
+      ],
+      "replaces": [
+        "nav",
+        "aside",
+        "class:sidebar"
+      ]
+    },
+    {
+      "name": "PuiSkeletonComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-skeleton",
+      "inputs": [
+        {
+          "name": "variant",
+          "type": "SkeletonVariant"
+        },
+        {
+          "name": "width",
+          "type": "string"
+        },
+        {
+          "name": "height",
+          "type": "string"
+        },
+        {
+          "name": "rows",
+          "type": "number"
+        },
+        {
+          "name": "animated",
+          "type": "boolean"
+        }
+      ],
+      "outputs": [],
+      "replaces": []
+    },
+    {
+      "name": "SpinnerComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-spinner",
+      "inputs": [
+        {
+          "name": "type",
+          "type": "SpinnerType"
+        },
+        {
+          "name": "size",
+          "type": "SpinnerSize"
+        },
+        {
+          "name": "sizePx",
+          "type": "number | null"
+        },
+        {
+          "name": "color",
+          "type": "string"
+        },
+        {
+          "name": "speed",
+          "type": "number"
+        },
+        {
+          "name": "overlay",
+          "type": "boolean"
+        },
+        {
+          "name": "overlayColor",
+          "type": "string"
+        },
+        {
+          "name": "overlayOpacity",
+          "type": "number | string"
+        },
+        {
+          "name": "zIndex",
+          "type": "number"
+        },
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "labelColor",
+          "type": "string"
+        }
+      ],
+      "outputs": [],
+      "replaces": [
+        "mat-spinner",
+        "mat-progress-spinner",
+        "class:spinner",
+        "class:loader"
+      ]
+    },
+    {
+      "name": "PuiSwitchComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-switch",
+      "inputs": [
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "labelOn",
+          "type": "string"
+        },
+        {
+          "name": "labelOff",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "FormSize"
+        },
+        {
+          "name": "error",
+          "type": "string"
+        },
+        {
+          "name": "hint",
+          "type": "string"
+        },
+        {
+          "name": "checked",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "required",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "checkedChange",
+        "changed"
+      ],
+      "replaces": []
+    },
+    {
+      "name": "PuiTableComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-table",
+      "inputs": [
+        {
+          "name": "columns",
+          "type": "unknown"
+        },
+        {
+          "name": "data",
+          "type": "unknown"
+        },
+        {
+          "name": "sortable",
+          "type": "unknown"
+        },
+        {
+          "name": "searchable",
+          "type": "unknown"
+        },
+        {
+          "name": "stickyHeader",
+          "type": "unknown"
+        },
+        {
+          "name": "striped",
+          "type": "unknown"
+        },
+        {
+          "name": "loading",
+          "type": "unknown"
+        },
+        {
+          "name": "heading",
+          "type": "string"
+        },
+        {
+          "name": "maxHeight",
+          "type": "unknown"
+        },
+        {
+          "name": "paginated",
+          "type": "unknown"
+        },
+        {
+          "name": "pageSize",
+          "type": "unknown"
+        },
+        {
+          "name": "paginationAlign",
+          "type": "'start' | 'center' | 'end'"
+        },
+        {
+          "name": "showRowInfo",
+          "type": "unknown"
+        },
+        {
+          "name": "tooltipPosition",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "sortChange",
+        "searchChange",
+        "rowClick",
+        "pageChange"
+      ],
+      "replaces": [
+        "table",
+        "mat-table",
+        "p-table"
+      ]
+    },
+    {
+      "name": "PuiTabsComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-tabs",
+      "inputs": [
+        {
+          "name": "tabs",
+          "type": "unknown"
+        },
+        {
+          "name": "activeTab",
+          "type": "unknown"
+        },
+        {
+          "name": "variant",
+          "type": "unknown"
+        },
+        {
+          "name": "orientation",
+          "type": "TabsOrientation | string"
+        },
+        {
+          "name": "size",
+          "type": "unknown"
+        },
+        {
+          "name": "panel",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "tabChange"
+      ],
+      "replaces": [
+        "mat-tab-group",
+        "class:tabs"
+      ]
+    },
+    {
+      "name": "PuiTagComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-tag",
+      "inputs": [
+        {
+          "name": "variant",
+          "type": "TagVariant"
+        },
+        {
+          "name": "size",
+          "type": "TagSize"
+        }
+      ],
+      "outputs": [],
+      "replaces": [
+        "class:chip",
+        "mat-chip",
+        "p-tag"
+      ]
+    },
+    {
+      "name": "PuiTextareaComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-textarea",
+      "inputs": [
+        {
+          "name": "value",
+          "type": "unknown"
+        },
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "placeholder",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "FormSize"
+        },
+        {
+          "name": "error",
+          "type": "string"
+        },
+        {
+          "name": "hint",
+          "type": "string"
+        },
+        {
+          "name": "resize",
+          "type": "'both' | 'vertical' | 'horizontal' | 'none'"
+        },
+        {
+          "name": "rows",
+          "type": "unknown"
+        },
+        {
+          "name": "maxLength",
+          "type": "unknown"
+        },
+        {
+          "name": "disabled",
+          "type": "unknown"
+        },
+        {
+          "name": "readonly",
+          "type": "unknown"
+        },
+        {
+          "name": "required",
+          "type": "unknown"
+        },
+        {
+          "name": "showCount",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [
+        "valueChange",
+        "inputChange",
+        "blurred"
+      ],
+      "replaces": [
+        "textarea"
+      ]
+    },
+    {
+      "name": "PuiToastContainerComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-toast-container",
+      "inputs": [],
+      "outputs": [],
+      "replaces": [
+        "class:toast"
+      ]
+    },
+    {
+      "name": "TooltipComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-tooltip",
+      "inputs": [
+        {
+          "name": "text",
+          "type": "string"
+        },
+        {
+          "name": "position",
+          "type": "TooltipPosition"
+        },
+        {
+          "name": "variant",
+          "type": "TooltipVariant"
+        }
+      ],
+      "outputs": [],
+      "replaces": [
+        "class:tooltip"
+      ]
+    },
+    {
+      "name": "UploadProgressComponent",
+      "importPath": "@solifi/platform-ui-lib",
+      "sourceFile": "index.d.ts",
+      "selector": "pui-lib-upload-progress",
+      "inputs": [
+        {
+          "name": "label",
+          "type": "string"
+        },
+        {
+          "name": "progress",
+          "type": "unknown"
+        }
+      ],
+      "outputs": [],
+      "replaces": []
+    }
+  ],
+  "source": "C:/JAVA_MS_2027/PLATFORM/UI-LIB-TEST/tenant-management-service/ui/node_modules/@solifi/platform-ui-lib",
+  "ref": null,
+  "commit": null,
+  "indexedAt": "2026-12-11T10:47:40+00:00",
+  "mappingReviewed": false
+}

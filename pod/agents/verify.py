@@ -1,0 +1,120 @@
+"""Verification: the app must build; then compare screenshots and console errors with the baseline."""
+import functools
+import os
+import re
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from .. import shell
+
+
+def _build(app: Path, log: Path) -> tuple[bool, str]:
+    if os.environ.get("POD_FAKE_BUILD"):  # tests only
+        broken = any("POD_BREAK" in p.read_text(encoding="utf-8", errors="ignore") for p in app.rglob("*.html"))
+        return not broken, "fake build error" if broken else ""
+    code, output = shell.run(["node", "node_modules/@angular/cli/bin/ng.js", "build", "--configuration",
+                              "development", "--output-path", ".pod-dist"], app, log=log)
+    return code == 0, re.sub(r"\x1b\[[0-9;]*m", "", output)[-30000:] if code else ""
+
+
+def routes(app: Path) -> list[str]:
+    """Static routes declared in the app, so every key page gets a screenshot."""
+    found = {""}
+    for file in (app / "src").rglob("*.routes.ts"):
+        for path in re.findall(r"path:\s*['\"]([^'\":*]*)['\"]", file.read_text(encoding="utf-8")):
+            found.add(path)
+    return sorted(found)[:12]
+
+
+class _Spa(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_head(self):
+        if not os.path.exists(self.translate_path(self.path)):
+            self.path = "/index.html"
+        return super().send_head()
+
+
+def _screens(app: Path, out: Path) -> tuple[list[dict], str | None]:
+    dist = app / ".pod-dist"
+    root = next((p.parent for p in sorted(dist.rglob("index.html"), key=lambda p: len(p.parts))), None)
+    if not root:
+        return [], "no index.html in the build output"
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return [], "playwright is not installed"
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Spa, directory=str(root)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    pages = []
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel=os.environ.get("POD_BROWSER", "msedge"))
+            context = browser.new_context(viewport={"width": 1280, "height": 800})
+            # No traffic leaves the machine: the app under test cannot reach real back ends.
+            context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base) else r.abort())
+            for number, route in enumerate(routes(app)):
+                shell.checkpoint()  # a pause or Stop takes effect between pages
+                shell.say(f"taking a screenshot of page /{route}")
+                page = context.new_page()
+                errors = []
+                page.on("console", lambda m, e=errors: m.type == "error" and e.append(m.text[:300]))
+                page.on("pageerror", lambda x, e=errors: e.append(str(x)[:300]))
+                page.goto(f"{base}/{route}", wait_until="load", timeout=30000)
+                page.wait_for_timeout(1000)
+                name = f"{number:02d}.png"
+                page.screenshot(path=str(out / name))
+                pages.append({"route": "/" + route, "image": name, "errors": errors,
+                              "blank": len(page.inner_text("body").strip()) < 20})
+                page.close()
+            browser.close()
+    except Exception as error:  # screenshots are evidence; the build is the hard check
+        return pages, f"screenshots stopped: {str(error)[:300]}"
+    finally:
+        server.shutdown()
+    return pages, None
+
+
+def _difference(before: Path, after: Path) -> float | None:
+    try:
+        from PIL import Image, ImageChops
+    except ImportError:
+        return None
+    a, b = Image.open(before).convert("RGB"), Image.open(after).convert("RGB")
+    if a.size != b.size:
+        return 100.0
+    mask = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 16 else 0)
+    return round(100 * mask.histogram()[255] / (a.width * a.height), 2)
+
+
+def _normalise(message: str) -> str:
+    return re.sub(r"\d+|https?://\S+", "#", message)
+
+
+def run(app: Path, run_dir: Path, label: str, baseline: dict | None = None) -> dict:
+    """Return {ok, buildError, pages, newConsoleErrors, note}. `baseline` is an earlier result."""
+    log = run_dir / "logs" / f"{label}.log"
+    ok, build_error = _build(app, log)
+    result = {"label": label, "ok": ok, "buildError": build_error, "pages": [], "newConsoleErrors": [], "note": None}
+    if not ok or os.environ.get("POD_FAKE_BUILD"):
+        return result
+    result["pages"], result["note"] = _screens(app, run_dir / "shots" / label)
+    if baseline:
+        old_pages = {p["route"]: p for p in baseline["pages"]}
+        for page in result["pages"]:
+            old = old_pages.get(page["route"])
+            if not old:
+                continue
+            seen = {_normalise(e) for e in old["errors"]}
+            result["newConsoleErrors"] += [f"{page['route']}: {e}" for e in page["errors"] if _normalise(e) not in seen]
+            page["before"] = f"{baseline['label']}/{old['image']}"
+            page["changedPercent"] = _difference(run_dir / "shots" / baseline["label"] / old["image"],
+                                                 run_dir / "shots" / label / page["image"])
+            if page["blank"] and not old["blank"]:
+                result["newConsoleErrors"].append(f"{page['route']}: page became blank")
+        result["ok"] = not result["newConsoleErrors"]
+    return result

@@ -1,0 +1,202 @@
+<header>
+  <h1>Platform UI Pod</h1>
+  @if (env()?.catalog; as c) { <span class="muted">{{ c.library }} {{ c.version }} · {{ c.components }} components</span> }
+  <span class="pill" [title]="env()?.ai.detail">AI agent: {{ env()?.ai.available ? 'ready' : 'off' }}</span>
+  <pui-lib-button (buttonClick)="creating.set(true)">New migration</pui-lib-button>
+</header>
+
+<div class="layout">
+  <nav aria-label="Runs">
+    @for (r of runs(); track r.runId) {
+      <button type="button" class="run" [class.on]="!creating() && data()?.state.runId === r.runId" (click)="open(r.runId)">
+        <span class="pill" [class]="'pill ' + r.status">{{ r.status }}</span><br>
+        {{ r.source.split('\\').join('/').split('/').pop() }}<br>
+        <span class="muted">{{ r.runId }}</span>
+      </button>
+    } @empty { <p class="muted">No runs yet.</p> }
+  </nav>
+
+  <main>
+    @if (!env() && !error()) { <div class="card">Loading…</div> }
+    @if (error()) { <div class="card error" role="alert">{{ error() }}</div> }
+    @if (message()) { <div class="card" role="status">{{ message() }}</div> }
+
+    @if (creating()) {
+      <section class="card">
+        <h2>New migration</h2>
+        <p class="muted">The pod tests every change on its own copy first. Each change you approve is then written straight into your folder. No git branch is created and nothing is pushed.</p>
+        @if (env() && !env().catalog) { <p class="error">The UI library is not indexed yet. See README.md, section Setup.</p> }
+        <div class="grid">
+          <pui-lib-input label="Application folder or git URL" placeholder="C:\path\to\your-app" [required]="true" [value]="form().source" (valueChange)="set('source', $event)"></pui-lib-input>
+          <pui-lib-input label="Git branch (optional, git URLs only)" placeholder="current branch" [value]="form().branch" (valueChange)="set('branch', $event)"></pui-lib-input>
+          <pui-lib-input label="UI folder (optional)" placeholder="found automatically" [value]="form().appDir" (valueChange)="set('appDir', $event)"></pui-lib-input>
+        </div>
+        <details class="row">
+          <summary>Options</summary>
+          <div class="row">
+            <pui-lib-checkbox label="Scan for vulnerabilities (sends package names to the npm registry)" [checked]="form().audit" (checkedChange)="set('audit', $event)"></pui-lib-checkbox>
+          </div>
+          <div class="row">
+            <pui-lib-checkbox label="Allow the AI agent (sends template and component code to the Claude API)" [checked]="form().allowAi" [disabled]="!env()?.ai.available" (checkedChange)="set('allowAi', $event)"></pui-lib-checkbox>
+          </div>
+          @if (env() && !env().ai.available) { <p class="muted">AI agent is off: {{ env().ai.detail }}. Rule-based migration still works.</p> }
+        </details>
+        <div class="row">
+          <pui-lib-button [loading]="sending()" [disabled]="!form().source" (buttonClick)="start()">Start</pui-lib-button>
+          @if (runs().length) { <pui-lib-button variant="tertiary-outline" (buttonClick)="creating.set(false)">Cancel</pui-lib-button> }
+        </div>
+      </section>
+    } @else if (data(); as d) {
+
+      @if (gate(); as g) {
+        <section class="card gate" aria-live="polite">
+          <h2>Your decision: {{ g.title }}</h2>
+
+          @if (g.kind === 'confirm_stack' && d.profile; as p) {
+            <p><strong>{{ p.framework }} {{ p.installedVersion || p.declaredVersion }}</strong> in folder <code>{{ p.appDir }}</code></p>
+          }
+
+          @if (g.kind === 'plan') {
+            @if (g.note) { <p><strong>{{ g.note }}</strong></p> }
+            @if (g.hops.length) { <p>First, Angular is upgraded one version at a time to {{ g.hops.join(', then ') }}. You review each hop.</p> }
+            @for (o of g.options; track o.type) {
+              <div class="row"><pui-lib-checkbox [label]="o.label || o.type + ' (' + o.count + ' uses)'" [checked]="selected().includes(o.type)" (checkedChange)="toggle(o.type, $event)"></pui-lib-checkbox></div>
+            }
+            <p class="muted">Next: install packages, build the app as it is now and take screenshots. This can take several minutes.</p>
+          }
+
+          @if (change(); as c) {
+            @if (!c.verification.ok) {
+              <p class="error">{{ c.verification.buildError || c.verification.newConsoleErrors.join('\n') }}</p>
+            } @else {
+              <p><span class="pill passed">build and checks passed</span> @if (c.verification.note) { <span class="muted">{{ c.verification.note }}</span> }</p>
+            }
+            @if (c.details.replaced) {
+              <p><strong>{{ c.details.replaced.length }}</strong> elements replaced, <strong>{{ c.details.skipped.length }}</strong> left unchanged.</p>
+              <details><summary>Left unchanged, and why</summary>
+                <table>@for (s of c.details.skipped; track $index) { <tr><td><code>{{ s.file }}:{{ s.line }}</code></td><td>{{ s.reason }}</td></tr> }</table>
+              </details>
+              <details><summary>Things to check by eye</summary>
+                <table>@for (r of c.details.replaced; track $index) { @for (w of r.warnings; track $index) { <tr><td><code>{{ r.file }}:{{ r.line }}</code></td><td>{{ w }}</td></tr> } }</table>
+              </details>
+              @for (n of c.details.aiNotes ?? []; track $index) { <p>AI: {{ n }}</p> }
+            }
+            @if (c.verification.pages.length) {
+              <details><summary>Screenshots before and after ({{ c.verification.pages.length }} pages)</summary>
+                @for (p of c.verification.pages; track p.route) {
+                  <p><code>{{ p.route }}</code> @if (p.changedPercent !== undefined) { <span class="muted">{{ p.changedPercent }}% of pixels changed</span> } @if (p.blank) { <span class="pill">blank page</span> }</p>
+                  <div class="shots">
+                    @if (p.before) { <img [src]="'/api/runs/' + d.state.runId + '/shots/' + p.before" [alt]="'Before, ' + p.route" loading="lazy"> }
+                    <img [src]="'/api/runs/' + d.state.runId + '/shots/' + c.key + '/' + p.image" [alt]="'After, ' + p.route" loading="lazy">
+                  </div>
+                }
+              </details>
+            }
+            @if (c.diff) {
+              <details open><summary>Code changes</summary>
+                <pre>@for (l of lines(c.diff); track $index) {<span [class]="l.kind">{{ l.text + '\n' }}</span>}</pre>
+              </details>
+            }
+          }
+
+          <div class="row">
+            @if (g.kind !== 'plan' || g.canMigrate) {
+              <pui-lib-button [loading]="sending()" [disabled]="g.kind === 'plan' && !selected().length" (buttonClick)="decide(true)">{{ g.kind === 'review' ? 'Approve and commit' : 'Approve and continue' }}</pui-lib-button>
+            }
+            <pui-lib-button variant="secondary" [disabled]="sending()" (buttonClick)="decide(false)">{{ g.kind === 'review' ? 'Reject this change' : g.kind === 'plan' && !g.canMigrate ? 'Finish' : 'Stop here' }}</pui-lib-button>
+          </div>
+        </section>
+      }
+
+      <section class="card">
+        <h2>Progress <span class="pill" [class]="'pill ' + d.state.status">{{ d.state.status }}</span></h2>
+        <table>
+          @for (s of steps(); track s[0]) {
+            <tr>
+              <th>{{ title(s[0]) }}</th>
+              <td><span class="pill" [class]="'pill ' + s[1].status">{{ s[1].status }}</span></td>
+              <td>{{ s[1].summary }}</td>
+              <td>@if (s[1].status === 'committed' && (d.state.status === 'completed' || d.state.status === 'stopped')) { <pui-lib-button variant="tertiary-outline" (buttonClick)="act('rollback', { step: s[0] })">Roll back</pui-lib-button> }</td>
+            </tr>
+          }
+        </table>
+        @if (d.state.status === 'running') {
+          <p class="muted">{{ d.state.paused ? 'Paused. It stops before the next command; a command that is already running finishes first.' : 'Working… this page updates by itself.' }}</p>
+          <div class="row">
+            @if (d.state.paused) {
+              <pui-lib-button (buttonClick)="act('continue')">Continue</pui-lib-button>
+            } @else {
+              <pui-lib-button variant="secondary" (buttonClick)="act('pause')">Pause</pui-lib-button>
+            }
+            <pui-lib-button variant="tertiary-outline" (buttonClick)="act('stop')">Stop now</pui-lib-button>
+          </div>
+          <p class="muted">Stop ends the running command at once and undoes the step that was running. Steps you approved stay.</p>
+        }
+        @if (d.state.error) { <p class="error">{{ d.state.error }}</p> }
+        @if (d.state.status === 'failed' || d.state.status === 'interrupted') {
+          <div class="row"><pui-lib-button (buttonClick)="act('resume')">{{ d.state.status === 'interrupted' ? 'Continue from this step' : 'Retry from this step' }}</pui-lib-button></div>
+        }
+        @if (d.state.local; as l) {
+          <div class="row">
+            <div>
+              <p><strong>Your folder was updated:</strong> {{ l.written }} files written, {{ l.removed }} removed in {{ l.folder }}</p>
+              @if (l.written || l.removed) {
+                <p>Next, in that folder run <code>npm install</code> inside <code>{{ l.appDir }}</code> to refresh node_modules, then start your app.</p>
+              }
+              @if (l.conflicts.length) {
+                <p class="error">Not written, because you changed them after the run began: {{ l.conflicts.join(', ') }}. Use the patch below for these.</p>
+              }
+            </div>
+          </div>
+        }
+        @if (d.hasPatch && (d.state.status === 'completed' || d.state.status === 'stopped')) {
+          <div class="row"><a [href]="'/api/runs/' + d.state.runId + '/patch'">Download all changes (patch)</a></div>
+        }
+      </section>
+
+      @if (log()) {
+        <section class="card">
+          <h2>Live output</h2>
+          @if (d.state.status === 'running' && now()) { <p class="muted">Running now: <code>{{ now() }}</code></p> }
+          <pre id="livelog" class="log">{{ log() }}</pre>
+          <p class="muted"><a [href]="'/api/runs/' + d.state.runId + '/live.log'">Download the full log</a></p>
+        </section>
+      }
+
+      @if (d.dependencies; as dep) {
+        <section class="card">
+          <h2>Dependency report</h2>
+          @if (dep.note) { <p>{{ dep.note }}</p> }
+          <table>
+            <tr><th>Package</th><th>Library needs</th><th>App has</th><th>Status</th></tr>
+            @for (c of dep.compatibility; track c.package) { <tr><td>{{ c.package }}</td><td>{{ c.required }}</td><td>{{ c.declared || '-' }}</td><td>{{ c.status }}</td></tr> }
+          </table>
+          <details><summary>Vulnerability scan: {{ dep.audit.status }} ({{ dep.audit.findings?.length ?? 0 }} findings)</summary>
+            @if (dep.audit.reason) { <p>{{ dep.audit.reason }}</p> }
+            <table>@for (f of dep.audit.findings ?? []; track f.package) { <tr><td>{{ f.severity }}</td><td>{{ f.package }}</td><td>{{ f.suggestion }}</td></tr> }</table>
+          </details>
+        </section>
+      }
+
+      @if (d.manifest; as m) {
+        <section class="card">
+          <h2>Component inventory</h2>
+          <p>{{ m.totals.elements }} elements in {{ m.filesScanned }} templates, {{ m.totals.unmatched }} with no library match.</p>
+          @for (i of m.items; track i.element) {
+            <details>
+              <summary><strong>{{ i.element }}</strong>: {{ i.count }} uses in {{ i.files }} files → {{ i.replacement || 'no match' }}</summary>
+              <table>@for (u of i.usages; track $index) { <tr><td><code>{{ u.file }}:{{ u.line }}</code></td><td>{{ u.bindings.join(' ') }}</td></tr> }</table>
+            </details>
+          }
+          @for (e of m.parseErrors; track $index) { <p class="error">Could not read {{ e.file }}: {{ e.message }}</p> }
+        </section>
+      }
+
+      <section class="card">
+        <details><summary>Audit log</summary>
+          <table>@for (a of d.audit; track $index) { <tr><td>{{ a.at }}</td><td>{{ a.event }}</td><td>{{ a.step || a.gate }}</td><td>{{ a.by }}</td></tr> }</table>
+        </details>
+      </section>
+    }
+  </main>
+</div>

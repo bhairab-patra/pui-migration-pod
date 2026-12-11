@@ -1,0 +1,27 @@
+"""`python -m pod` starts the application. `python -m pod index <library>` indexes from a terminal."""
+import argparse
+
+from . import indexer, server
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="pod")
+    commands = parser.add_subparsers(dest="command")
+    p = commands.add_parser("ui", help="start the web application (default)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true")
+    p = commands.add_parser("index", help="index the UI library")
+    p.add_argument("source", help="git URL or folder")
+    p.add_argument("--ref")
+    p.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+
+    if args.command == "index":
+        path, built = indexer.index(args.source, args.ref, args.force)
+        print(f"{'Indexed' if built else 'Cached, skipped'}: {path}")
+    else:
+        server.serve(getattr(args, "port", 8765), not getattr(args, "no_browser", False))
+
+
+if __name__ == "__main__":
+    main()

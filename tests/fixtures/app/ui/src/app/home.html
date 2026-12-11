@@ -1,0 +1,13 @@
+<div class="card">
+  <div class="card-title">Title</div>
+  @if (open) {
+    <button type="button" class="save-btn" (click)="save()">Save</button>
+  }
+  <form (ngSubmit)="send()">
+    <input type="email" name="mail" [(ngModel)]="mail" (blur)="touched()" />
+    <button class="primary">Send</button>
+  </form>
+  <button class="icon" (click)="close()"><span class="material-symbols-outlined">close</span></button>
+  <textarea [formControl]="note"></textarea>
+  <ng-content></ng-content>
+</div>

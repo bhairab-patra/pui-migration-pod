@@ -1,0 +1,10 @@
+.venv/
+venv/
+work/
+runs/
+node_modules/
+dashboard/dist/
+dashboard/.angular/
+__pycache__/
+.env
+*.log
