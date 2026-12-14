@@ -1,6 +1,7 @@
+import { DecimalPipe } from '@angular/common';
 import { Component, computed, signal, provideZonelessChangeDetection } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { ButtonComponent, PuiCheckboxComponent, PuiInputComponent } from '@solifi/platform-ui-lib';
+import { ButtonComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiInputComponent } from '@solifi/platform-ui-lib';
 
 const STEP_NAMES: Record<string, string> = {
   'switch-library': 'Switch library',
@@ -10,12 +11,16 @@ const STEP_NAMES: Record<string, string> = {
 
 @Component({
   selector: 'app-root',
-  imports: [ButtonComponent, PuiCheckboxComponent, PuiInputComponent],
+  imports: [ButtonComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiInputComponent, DecimalPipe],
   templateUrl: './app.html',
 })
 class App {
   readonly env = signal<any>(null);
   readonly runs = signal<any[]>([]);
+  readonly confirmDelete = signal<string[]>([]);  // the runs waiting for a yes in the popup
+  readonly chosen = signal<string[]>([]);  // the runs ticked in the list
+  readonly selectable = computed<string[]>(() => this.runs().filter((r) => r.status !== 'running').map((r) => r.runId));
+  readonly picked = computed(() => this.chosen().filter((id) => this.selectable().includes(id)));
   readonly data = signal<any>(null);
   readonly creating = signal(false);
   readonly sending = signal(false);
@@ -25,11 +30,53 @@ class App {
   readonly form = signal({ source: '', branch: '', appDir: '', audit: true, allowAi: false });
 
   readonly steps = computed(() => Object.entries<any>(this.data()?.state.steps ?? {}));
+  /** The progress list: every component migration sits under "Add the UI library", including those not started yet. */
+  readonly rows = computed(() => {
+    const state = this.data()?.state;
+    if (!state) return [];
+    const done = new Map<string, any>(Object.entries(state.steps ?? {}));
+    const children = (state.components ?? []).map((c: any) => ({ key: c.key, level: 1, title: c.title, status: 'pending',
+      summary: c.shell ? 'header, menu and layout' : `${c.replaced} elements` + (c.left ? `, ${c.left} left for a person` : ''), ...(done.get(c.key) ?? {}) }));
+    const finished = children.filter((c: any) => ['committed', 'skipped', 'rejected', 'reverted'].includes(c.status)).length;
+    const rows: any[] = [];
+    for (const [key, step] of done) {
+      if (key.startsWith('migrate-')) continue;
+      const row = { key, level: 0, title: step.title ?? this.title(key), ...step };
+      if (key === 'library' && children.length) row.summary = `${step.summary ?? ''} · ${finished} of ${children.length} components done`;
+      rows.push(row);
+      if (key === 'library') rows.push(...children);
+    }
+    if (!done.has('library')) rows.push(...children);
+    return rows;
+  });
+  /** Every file with its mark: done, being worked on, partly done, kept on purpose, or not done. */
+  readonly files = computed(() => {
+    const state = this.data()?.state;
+    const marks: Record<string, [string, string]> = {
+      done: ['✔ done', 'passed'], kept: ['✔ done, some kept', 'waiting'], partial: ['◐ partly done', 'waiting'], todo: ['✖ not done', 'failed'],
+    };
+    return (state?.coverage?.files ?? []).map((f: any) => {
+      const key = 'migrate-' + f.file.replace(/\.(html|ts)$/, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      const busy = state.current === key && ['running', 'waiting'].includes(state.status);
+      const [label, tone] = busy ? [state.status === 'waiting' ? '⏳ waiting for you' : '⏳ in progress', 'running'] : marks[f.status];
+      return { ...f, label, tone };
+    });
+  });
+  readonly changed = computed(() => Object.values<any>(this.data()?.state.steps ?? {}).some((s) => s.status === 'committed'));
+  readonly progress = computed(() => {
+    const rows = this.rows();
+    if (!rows.length) return null;
+    const done = rows.filter((r: any) => ['passed', 'committed', 'skipped', 'rejected', 'reverted', 'rolled_back'].includes(r.status)).length;
+    return { done, total: rows.length, percent: Math.round((100 * done) / rows.length) };
+  });
   readonly gate = computed(() => (this.data()?.state.status === 'waiting' ? this.data().state.gate : null));
   readonly change = computed(() => {
     const gate = this.gate();
     return gate?.step ? this.data().changes[gate.step] : null;
   });
+  readonly skippable = computed(() => /^(upgrade|library|migrate)/.test(this.data()?.state.current ?? ''));
+  needsAi(summary?: string): boolean { return (summary ?? '').includes('AI agent'); }
+  readonly failedUpgrade = computed(() => this.data()?.state.status === 'failed' && /^upgrade-/.test(this.data()?.state.current ?? ''));
   readonly log = signal('');
   readonly now = computed(() => {
     const lines = this.log().split('\n');
@@ -53,6 +100,8 @@ class App {
     try {
       if (!this.env()) this.env.set(await this.get('/api/environment'));
       this.runs.set(await this.get('/api/runs'));
+      const shown = this.data()?.state.runId;
+      if (shown && !this.runs().some((r) => r.runId === shown)) this.data.set(null);  // deleted, here or in another tab
       const id = this.data()?.state.runId ?? this.runs()[0]?.runId;
       if (id && !this.creating()) await this.load(id);
       if (!id) this.creating.set(true);
@@ -98,6 +147,34 @@ class App {
     this.data.set(data);
   }
 
+  pick(id: string, on: boolean) {
+    this.chosen.update((list) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id)));
+  }
+
+  pickAll(on: boolean) {
+    this.chosen.set(on ? this.selectable() : []);
+  }
+
+  async deleteRuns() {
+    const ids = this.confirmDelete();
+    this.confirmDelete.set([]);
+    if (!ids.length) return;
+    const result = await this.post('/api/delete-runs', { runIds: ids });
+    if (!result) return;
+    this.chosen.update((list) => list.filter((id) => !ids.includes(id)));
+    await this.afterDelete(result.message);
+  }
+
+  private async afterDelete(message: string) {
+    this.message.set(message);
+    this.runs.set(await this.get('/api/runs'));
+    if (!this.runs().some((r) => r.runId === this.data()?.state.runId)) {
+      this.data.set(null);
+      if (this.runs().length) await this.load(this.runs()[0].runId);
+      else this.creating.set(true);
+    }
+  }
+
   set(name: string, value: string | boolean) {
     this.form.update((f) => ({ ...f, [name]: value }));
   }
@@ -111,8 +188,8 @@ class App {
     if (result) await this.open(result.runId);
   }
 
-  decide(approved: boolean) {
-    return this.act('decision', { approved, selection: this.selected() });
+  decide(approved: boolean, all = false) {
+    return this.act('decision', { approved, selection: this.selected(), all });
   }
 
   async act(action: string, body: object = {}) {

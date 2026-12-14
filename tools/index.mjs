@@ -77,16 +77,28 @@ function fromDeclaration(cls) {
     selector: literal(args[1]),
     inputs: keys(args[3]).map((name) => ({
       name,
-      type: cls.members.find((m) => m.name?.getText() === name)?.type?.getText() ?? 'unknown',
+      type: cls.members.filter((m) => m.name?.getText() === name)
+        .map((m) => (m.type ?? m.parameters?.[0]?.type)?.getText()).find(Boolean) ?? 'unknown',
     })),
     outputs: keys(args[4]),
   };
 }
 
 const components = new Map();
+// The shapes behind the inputs (table columns, actions...) and the public methods of the toast service: without them
+// a component with a `columns` input cannot be used properly.
+const types = {}, services = {};
 for (const file of walk(found.dir)) {
   const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const visit = (node) => {
+    if ((ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && node.name) {
+      types[node.name.text] = node.getText().replace(/\/\*[\s\S]*?\*\//g, '').replace(/^export\s+(declare\s+)?/, '').replace(/\n\s*\n/g, '\n');
+    }
+    if (ts.isClassDeclaration(node) && node.name?.text === 'ToastService') {
+      services[node.name.text] = node.members
+        .filter((m) => (ts.isMethodDeclaration(m) || ts.isMethodSignature(m)) && !ts.getModifiers(m)?.some((x) => x.kind === ts.SyntaxKind.PrivateKeyword))
+        .map((m) => `${m.name.getText()}(${m.parameters.map((p) => p.getText()).join(', ')})`);
+    }
     if (ts.isClassDeclaration(node) && node.name) {
       const dec = decorator(node, 'Component');
       const data = dec
@@ -105,4 +117,4 @@ for (const file of walk(found.dir)) {
   };
   visit(sf);
 }
-console.log(JSON.stringify({ ...meta, components: [...components.values()].sort((a, b) => a.selector.localeCompare(b.selector)) }));
+console.log(JSON.stringify({ ...meta, components: [...components.values()].sort((a, b) => a.selector.localeCompare(b.selector)), types, services }));

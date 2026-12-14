@@ -8,3 +8,4 @@ dashboard/.angular/
 __pycache__/
 .env
 *.log
+ledger/

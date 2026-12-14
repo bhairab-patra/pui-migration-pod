@@ -14,6 +14,9 @@ details.row { display: block; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .run { display: block; width: 100%; text-align: left; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 6px; cursor: pointer; font: inherit; }
 .run.on { border-color: var(--accent); background: #f1effb; }
+.cleanup { display: flex; gap: 8px; justify-content: space-between; align-items: center; margin: -2px 0 12px; font-size: 12px; }
+.bulk { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.link { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--muted); text-decoration: underline; }
 .pill { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; background: #eceef1; white-space: nowrap; }
 .passed, .committed, .completed { background: #e3f4ea; color: var(--ok); }
 .failed, .rolled_back, .rejected { background: #fbe9e7; color: var(--bad); }
@@ -21,9 +24,19 @@ details.row { display: block; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 pre { background: #101418; color: #e6e9ee; padding: 12px; border-radius: 6px; max-height: 420px; overflow: auto; font-size: 12px; }
+tr.child th { font-weight: 400; }
+tr.child td { color: var(--muted); }
 pre.log { max-height: 340px; white-space: pre-wrap; word-break: break-word; }
 pre .add { color: #7ee2a8; } pre .del { color: #ff9c94; } pre .hunk { color: #8fb6ff; }
 .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .shots img { width: 100%; border: 1px solid var(--line); border-radius: 4px; }
 .error { color: var(--bad); white-space: pre-wrap; }
 summary { cursor: pointer; padding: 4px 0; }
+
+.banner { margin: 0; padding: 8px 24px; background: #fff7e0; border-bottom: 1px solid #f0d58a; font-size: 14px; }
+.bar { height: 8px; background: #eceef1; border-radius: 4px; overflow: hidden; margin: 4px 0; }
+.bar span { display: block; height: 100%; background: #1a7f4b; transition: width .3s; }
+.warn { margin: 8px 0; padding: 8px 12px; background: #fff1f0; border: 1px solid #f3b5b0; border-radius: 6px; }
+.tight { white-space: nowrap; width: 1%; }
+th.todo { width: 38%; }
+ul.left { margin: 4px 0; padding-left: 18px; }

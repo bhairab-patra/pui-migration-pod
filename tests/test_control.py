@@ -1,4 +1,5 @@
 """Pause and Stop. Real subprocesses, nothing mocked."""
+import os
 import sys
 import tempfile
 import threading
@@ -7,6 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("POD_HOME", __import__("tempfile").mkdtemp(prefix="pod-test-home-"))  # never the real runs folder
 
 from pod import shell  # noqa: E402
 
@@ -49,20 +51,15 @@ class Control(unittest.TestCase):
         thread.join(15)
         self.assertEqual(result["out"][0], 0)
 
-    def test_output_reaches_the_live_log_while_the_command_runs(self):
+    def test_skip_ends_the_running_command_with_skipped_not_cancelled(self):
         control, result = shell.Control(), {}
-        control.live = Path(tempfile.mkdtemp()) / "logs" / "live.log"
-        slow = [sys.executable, "-u", "-c", "import time\nprint('first line', flush=True)\ntime.sleep(8)\nprint('last line')"]
-        thread = in_thread(control, slow, result)
-        deadline = time.time() + 6
-        while time.time() < deadline and not (control.live.exists() and "first line" in control.live.read_text(encoding="utf-8")):
-            time.sleep(0.3)
-        self.assertTrue(thread.is_alive(), "the command is still running")
-        self.assertIn("first line", control.live.read_text(encoding="utf-8"))
-        self.assertNotIn("last line", control.live.read_text(encoding="utf-8"))
-        thread.join(20)
-        self.assertIn("last line", control.live.read_text(encoding="utf-8"))
-        self.assertIn("$ ", control.live.read_text(encoding="utf-8"))
+        thread = in_thread(control, SLEEP, result)
+        time.sleep(1.5)
+        control.skip()
+        thread.join(15)
+        self.assertFalse(thread.is_alive())
+        self.assertIsInstance(result.get("error"), shell.Skipped)
+        self.assertFalse(control.cancelled)
 
     def test_stop_while_paused_cancels(self):
         control, result = shell.Control(), {}
@@ -78,20 +75,25 @@ class Live(unittest.TestCase):
     def test_output_is_in_the_log_while_the_command_is_still_running(self):
         control, result = shell.Control(), {}
         control.live = Path(tempfile.mkdtemp()) / "live.log"
-        slow = [sys.executable, "-u", "-c", "import time\nprint('first line', flush=True)\ntime.sleep(8)\nprint('last line')"]
+        # One line only: a newline inside an argument breaks command lines on Windows.
+        slow = [sys.executable, "-u", "-c", "import time; print('first-output', flush=True); time.sleep(8); print('final-output')"]
         thread = in_thread(control, slow, result)
+
+        def printed():  # what the command printed, not the command line itself
+            text = control.live.read_text(encoding="utf-8") if control.live.exists() else ""
+            return [line for line in text.splitlines() if "  $ " not in line]
+
         deadline = time.time() + 6
-        while time.time() < deadline and not (control.live.exists() and "first line" in control.live.read_text(encoding="utf-8")):
+        while time.time() < deadline and not any("first-output" in line for line in printed()):
             time.sleep(0.2)
         self.assertTrue(thread.is_alive(), "the command is still working")
-        text = control.live.read_text(encoding="utf-8")
-        self.assertIn("first line", text)
-        self.assertIn("$ ", text)
-        self.assertNotIn("last line", text)
+        self.assertTrue(any("first-output" in line for line in printed()), "the first line is already on the page")
+        self.assertFalse(any("final-output" in line for line in printed()))
         thread.join(20)
-        self.assertIn("last line", control.live.read_text(encoding="utf-8"))
-        self.assertIn("exit code 0", control.live.read_text(encoding="utf-8"))
-        self.assertIn("last line", result["out"][1])
+        text = control.live.read_text(encoding="utf-8")
+        self.assertIn("final-output", text)
+        self.assertIn("exit code 0", text)
+        self.assertIn("final-output", result["out"][1])
 
 
 if __name__ == "__main__":

@@ -39,7 +39,10 @@
       ],
       "replaces": [
         "mat-accordion",
-        "class:accordion"
+        "class:accordion",
+        "mat-expansion-panel",
+        "ngb-accordion",
+        "p-accordion"
       ]
     },
     {
@@ -50,7 +53,7 @@
       "inputs": [
         {
           "name": "showHeader",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "headerAppTitle",
@@ -78,19 +81,19 @@
         },
         {
           "name": "showHeaderLogo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showHeaderHeading",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showHeaderSearch",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showHeaderUser",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "headerAvatarMode",
@@ -110,7 +113,7 @@
         },
         {
           "name": "headerAvatarIcon",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "headerGreeting",
@@ -134,31 +137,31 @@
         },
         {
           "name": "showHeaderHamburger",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showHeaderHelp",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "headerNavLinks",
-          "type": "unknown"
+          "type": "NavLink[] | string"
         },
         {
           "name": "headerSuggestions",
-          "type": "unknown"
+          "type": "HeaderSearchSuggestion[] | string"
         },
         {
           "name": "headerMenuItems",
-          "type": "unknown"
+          "type": "UserMenuItem[] | string"
         },
         {
           "name": "headerBadge",
-          "type": "unknown"
+          "type": "HeaderBadge | string | null"
         },
         {
           "name": "sidebarGroups",
-          "type": "unknown"
+          "type": "SidebarNavGroup[] | SidebarNavItem[] | string"
         },
         {
           "name": "sidebarActiveId",
@@ -190,15 +193,15 @@
         },
         {
           "name": "showSidebarBrand",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "sidebarCollapsed",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showSidebar",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "sidebarWidth",
@@ -210,11 +213,11 @@
         },
         {
           "name": "sidebarTheme",
-          "type": "unknown"
+          "type": "SidebarTheme | string"
         },
         {
           "name": "showSidebarUser",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "sidebarUserName",
@@ -234,7 +237,7 @@
         },
         {
           "name": "sidebarUserMenuItems",
-          "type": "unknown"
+          "type": "SidebarUserMenuItem[] | string"
         },
         {
           "name": "pageTitle",
@@ -277,7 +280,7 @@
         },
         {
           "name": "avatarIcon",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "size",
@@ -293,11 +296,11 @@
         },
         {
           "name": "collapsed",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "menuItems",
-          "type": "unknown"
+          "type": "AvatarMenuItem[] | string"
         }
       ],
       "outputs": [
@@ -330,7 +333,7 @@
         },
         {
           "name": "dot",
-          "type": "unknown"
+          "type": "boolean | string | null | undefined"
         }
       ],
       "outputs": [],
@@ -368,7 +371,8 @@
       ],
       "outputs": [],
       "replaces": [
-        "class:breadcrumb"
+        "class:breadcrumb",
+        "p-breadcrumb"
       ]
     },
     {
@@ -463,7 +467,7 @@
         },
         {
           "name": "divided",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "cardClass",
@@ -503,19 +507,19 @@
         },
         {
           "name": "checked",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "indeterminate",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "required",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -536,54 +540,57 @@
       "inputs": [
         {
           "name": "options",
-          "type": "unknown"
+          "type": "ComboboxOption[] | string"
         },
         {
           "name": "value",
-          "type": "unknown"
+          "type": "string | number | null"
         },
         {
           "name": "placeholder",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "size",
-          "type": "unknown"
+          "type": "FormSize | string"
         },
         {
           "name": "searchable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "clearable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "allowFreeText",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "error",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "hint",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "label",
-          "type": "unknown"
+          "type": "string"
         }
       ],
       "outputs": [
         "valueChange",
         "change"
       ],
-      "replaces": []
+      "replaces": [
+        "mat-autocomplete",
+        "p-autocomplete"
+      ]
     },
     {
       "name": "PuiConfirmDialogComponent",
@@ -593,7 +600,7 @@
       "inputs": [
         {
           "name": "open",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "title",
@@ -643,7 +650,7 @@
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -660,39 +667,39 @@
       "inputs": [
         {
           "name": "columns",
-          "type": "unknown"
+          "type": "TableColumn[] | string"
         },
         {
           "name": "data",
-          "type": "unknown"
+          "type": "any[] | string"
         },
         {
           "name": "sortable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "searchable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "paginated",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "stickyHeader",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "striped",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "selectable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "loading",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "heading",
@@ -712,11 +719,11 @@
         },
         {
           "name": "pageSize",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "maxHeight",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "paginationAlign",
@@ -724,15 +731,15 @@
         },
         {
           "name": "showRowInfo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "actions",
-          "type": "unknown"
+          "type": "TableAction[] | string"
         },
         {
           "name": "tooltipPosition",
-          "type": "unknown"
+          "type": "'top' | 'bottom' | 'left' | 'right'"
         }
       ],
       "outputs": [
@@ -743,7 +750,9 @@
         "selectionChange",
         "actionClick"
       ],
-      "replaces": []
+      "replaces": [
+        "ag-grid-angular"
+      ]
     },
     {
       "name": "PuiDatepickerComponent",
@@ -753,43 +762,43 @@
       "inputs": [
         {
           "name": "value",
-          "type": "unknown"
+          "type": "Date | string | null"
         },
         {
           "name": "range",
-          "type": "unknown"
+          "type": "DateRange | string | null"
         },
         {
           "name": "mode",
-          "type": "unknown"
+          "type": "DatePickerMode | string"
         },
         {
           "name": "min",
-          "type": "unknown"
+          "type": "Date | string | null"
         },
         {
           "name": "max",
-          "type": "unknown"
+          "type": "Date | string | null"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "clearable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "placeholder",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "format",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "label",
-          "type": "unknown"
+          "type": "string"
         }
       ],
       "outputs": [
@@ -799,7 +808,11 @@
       ],
       "replaces": [
         "input:date",
-        "mat-datepicker"
+        "mat-datepicker",
+        "p-datepicker",
+        "p-calendar",
+        "nz-date-picker",
+        "input:datetime-local"
       ]
     },
     {
@@ -826,19 +839,19 @@
         },
         {
           "name": "multiple",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showFileList",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "files",
-          "type": "unknown"
+          "type": "DropzoneFile[]"
         }
       ],
       "outputs": [
@@ -859,15 +872,15 @@
       "inputs": [
         {
           "name": "columns",
-          "type": "unknown"
+          "type": "TableColumn[] | string"
         },
         {
           "name": "data",
-          "type": "unknown"
+          "type": "any[] | string"
         },
         {
           "name": "maxHeight",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "heading",
@@ -875,43 +888,43 @@
         },
         {
           "name": "loading",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "confirmDelete",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showEditAction",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showDeleteAction",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "rowActions",
-          "type": "unknown"
+          "type": "TableAction[] | string"
         },
         {
           "name": "searchable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "striped",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "stickyHeader",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "pagination",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "pageSize",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "paginationAlign",
@@ -919,15 +932,15 @@
         },
         {
           "name": "showRowInfo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "tooltipPosition",
-          "type": "unknown"
+          "type": "'top' | 'bottom' | 'left' | 'right'"
         },
         {
           "name": "showToast",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "saveToastMessage",
@@ -982,43 +995,43 @@
       "inputs": [
         {
           "name": "columns",
-          "type": "unknown"
+          "type": "TableColumn[] | string"
         },
         {
           "name": "data",
-          "type": "unknown"
+          "type": "any[] | string"
         },
         {
           "name": "sortable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "searchable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "paginated",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "stickyHeader",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "striped",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "selectable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "loading",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "expandable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "heading",
@@ -1046,15 +1059,15 @@
         },
         {
           "name": "expandColumns",
-          "type": "unknown"
+          "type": "TableColumn[] | string"
         },
         {
           "name": "pageSize",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "maxHeight",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "paginationAlign",
@@ -1062,15 +1075,15 @@
         },
         {
           "name": "showRowInfo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "actions",
-          "type": "unknown"
+          "type": "TableAction[] | string"
         },
         {
           "name": "tooltipPosition",
-          "type": "unknown"
+          "type": "'top' | 'bottom' | 'left' | 'right'"
         }
       ],
       "outputs": [
@@ -1134,19 +1147,19 @@
         },
         {
           "name": "filters",
-          "type": "unknown"
+          "type": "FilterDef[] | string"
         },
         {
           "name": "values",
-          "type": "unknown"
+          "type": "FilterValues | string"
         },
         {
           "name": "showActions",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "inline",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -1165,7 +1178,7 @@
       "inputs": [
         {
           "name": "open",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "title",
@@ -1189,7 +1202,7 @@
         },
         {
           "name": "confirmDiscard",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "discardTitle",
@@ -1209,11 +1222,11 @@
         },
         {
           "name": "fields",
-          "type": "unknown"
+          "type": "FormDialogField[] | string"
         },
         {
           "name": "data",
-          "type": "unknown"
+          "type": "Record<string, any> | string | null"
         }
       ],
       "outputs": [
@@ -1247,7 +1260,7 @@
         },
         {
           "name": "defaultLogo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "bgColor",
@@ -1295,19 +1308,19 @@
         },
         {
           "name": "avatarIcon",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showLogo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showHeading",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showUser",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "avatarMode",
@@ -1315,35 +1328,35 @@
         },
         {
           "name": "showHamburger",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "hamburgerOpen",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showHelp",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showSearch",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "suggestions",
-          "type": "unknown"
+          "type": "HeaderSearchSuggestion[] | string"
         },
         {
           "name": "badge",
-          "type": "unknown"
+          "type": "HeaderBadge | string | null"
         },
         {
           "name": "navLinks",
-          "type": "unknown"
+          "type": "NavLink[] | string"
         },
         {
           "name": "menuItems",
-          "type": "unknown"
+          "type": "UserMenuItem[] | string"
         }
       ],
       "outputs": [
@@ -1357,7 +1370,8 @@
         "helpClick"
       ],
       "replaces": [
-        "header"
+        "header",
+        "mat-toolbar"
       ]
     },
     {
@@ -1396,7 +1410,7 @@
         },
         {
           "name": "chart",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -1448,11 +1462,11 @@
         },
         {
           "name": "showIndicator",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showAction",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -1560,7 +1574,7 @@
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -1576,7 +1590,7 @@
       "inputs": [
         {
           "name": "value",
-          "type": "unknown"
+          "type": "string | null | undefined"
         },
         {
           "name": "label",
@@ -1620,23 +1634,23 @@
         },
         {
           "name": "validateEmail",
-          "type": "unknown"
+          "type": "boolean | string | undefined"
         },
         {
           "name": "minLength",
-          "type": "unknown"
+          "type": "number | string | null"
         },
         {
           "name": "noNumbers",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "noSpaces",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "lettersOnly",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "textCase",
@@ -1644,27 +1658,27 @@
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "readonly",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "required",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showCount",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "clearable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "maxLength",
-          "type": "unknown"
+          "type": "number | string | null"
         }
       ],
       "outputs": [
@@ -1679,7 +1693,8 @@
         "input:password",
         "input:number",
         "input:tel",
-        "input:url"
+        "input:url",
+        "p-inputtext"
       ]
     },
     {
@@ -1694,11 +1709,11 @@
         },
         {
           "name": "required",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showInfo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "info",
@@ -1752,7 +1767,12 @@
       "outputs": [
         "itemSelect"
       ],
-      "replaces": []
+      "replaces": [
+        "mat-list",
+        "mat-nav-list",
+        "mat-selection-list",
+        "class:list-group"
+      ]
     },
     {
       "name": "MenuComponent",
@@ -1762,7 +1782,7 @@
       "inputs": [
         {
           "name": "items",
-          "type": "unknown"
+          "type": "MenuItem[] | string"
         },
         {
           "name": "trigger",
@@ -1778,15 +1798,15 @@
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "maxHeight",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "open",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -1794,7 +1814,8 @@
       ],
       "replaces": [
         "class:dropdown",
-        "mat-menu"
+        "mat-menu",
+        "p-menu"
       ]
     },
     {
@@ -1805,7 +1826,7 @@
       "inputs": [
         {
           "name": "open",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "title",
@@ -1817,7 +1838,7 @@
         },
         {
           "name": "closeOnBackdrop",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -1827,7 +1848,10 @@
         "dialog",
         "p-dialog",
         "class:modal",
-        "class:dialog"
+        "class:dialog",
+        "mat-dialog",
+        "ngb-modal",
+        "nz-modal"
       ]
     },
     {
@@ -1838,54 +1862,56 @@
       "inputs": [
         {
           "name": "size",
-          "type": "unknown"
+          "type": "FormSize | string"
         },
         {
           "name": "options",
-          "type": "unknown"
+          "type": "MultiSelectOption[] | string"
         },
         {
           "name": "value",
-          "type": "unknown"
+          "type": "(string | number)[] | string"
         },
         {
           "name": "placeholder",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "searchable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showSelectAll",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "maxChips",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "error",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "hint",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "label",
-          "type": "unknown"
+          "type": "string"
         }
       ],
       "outputs": [
         "valueChange",
         "change"
       ],
-      "replaces": []
+      "replaces": [
+        "p-multiselect"
+      ]
     },
     {
       "name": "PuiPaginationComponent",
@@ -1895,19 +1921,19 @@
       "inputs": [
         {
           "name": "total",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "page",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "pageSize",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "maxVisible",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "align",
@@ -1915,15 +1941,15 @@
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showInfo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showPageSelect",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -1931,7 +1957,10 @@
       ],
       "replaces": [
         "mat-paginator",
-        "class:pagination"
+        "class:pagination",
+        "p-paginator",
+        "ngb-pagination",
+        "nz-pagination"
       ]
     },
     {
@@ -1942,63 +1971,63 @@
       "inputs": [
         {
           "name": "size",
-          "type": "unknown"
+          "type": "FormSize | string"
         },
         {
           "name": "value",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "label",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "placeholder",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showStrength",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showRules",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "copyable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "requireUpper",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "requireNumber",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "requireSpecial",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "minLength",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "autocomplete",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "error",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "hint",
-          "type": "unknown"
+          "type": "string"
         }
       ],
       "outputs": [
@@ -2028,11 +2057,11 @@
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "open",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -2072,15 +2101,15 @@
         },
         {
           "name": "options",
-          "type": "unknown"
+          "type": "RadioOption[] | string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "required",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -2088,7 +2117,9 @@
         "changed"
       ],
       "replaces": [
-        "input:radio"
+        "input:radio",
+        "mat-radio-group",
+        "p-radiobutton"
       ]
     },
     {
@@ -2131,23 +2162,23 @@
         },
         {
           "name": "suggestions",
-          "type": "unknown"
+          "type": "SearchSuggestion[] | string"
         },
         {
           "name": "recentSearches",
-          "type": "unknown"
+          "type": "string[] | string"
         },
         {
           "name": "clearable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "loading",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -2201,15 +2232,15 @@
         },
         {
           "name": "options",
-          "type": "unknown"
+          "type": "SelectOption[] | string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "required",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -2222,7 +2253,8 @@
         "p-select",
         "p-dropdown",
         "ng-select",
-        "class:select"
+        "class:select",
+        "nz-select"
       ]
     },
     {
@@ -2273,11 +2305,11 @@
       "inputs": [
         {
           "name": "groups",
-          "type": "unknown"
+          "type": "SidebarNavGroup[] | SidebarNavItem[] | string"
         },
         {
           "name": "activeId",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "brandName",
@@ -2293,15 +2325,15 @@
         },
         {
           "name": "showBrand",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showToggle",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showUser",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "userName",
@@ -2321,11 +2353,11 @@
         },
         {
           "name": "collapsed",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showSidebar",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "width",
@@ -2337,7 +2369,7 @@
         },
         {
           "name": "theme",
-          "type": "unknown"
+          "type": "SidebarTheme | string"
         },
         {
           "name": "bgColor",
@@ -2353,7 +2385,7 @@
         },
         {
           "name": "userMenuItems",
-          "type": "unknown"
+          "type": "SidebarUserMenuItem[] | string"
         }
       ],
       "outputs": [
@@ -2365,7 +2397,9 @@
       "replaces": [
         "nav",
         "aside",
-        "class:sidebar"
+        "class:sidebar",
+        "mat-sidenav",
+        "mat-drawer"
       ]
     },
     {
@@ -2454,7 +2488,9 @@
         "mat-spinner",
         "mat-progress-spinner",
         "class:spinner",
-        "class:loader"
+        "class:loader",
+        "p-progressspinner",
+        "nz-spin"
       ]
     },
     {
@@ -2489,22 +2525,27 @@
         },
         {
           "name": "checked",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "required",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
         "checkedChange",
         "changed"
       ],
-      "replaces": []
+      "replaces": [
+        "switch",
+        "mat-slide-toggle",
+        "p-toggleswitch",
+        "p-inputswitch"
+      ]
     },
     {
       "name": "PuiTableComponent",
@@ -2514,31 +2555,31 @@
       "inputs": [
         {
           "name": "columns",
-          "type": "unknown"
+          "type": "TableColumn[] | string"
         },
         {
           "name": "data",
-          "type": "unknown"
+          "type": "any[] | string"
         },
         {
           "name": "sortable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "searchable",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "stickyHeader",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "striped",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "loading",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "heading",
@@ -2546,15 +2587,15 @@
         },
         {
           "name": "maxHeight",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "paginated",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "pageSize",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "paginationAlign",
@@ -2562,11 +2603,11 @@
         },
         {
           "name": "showRowInfo",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "tooltipPosition",
-          "type": "unknown"
+          "type": "'top' | 'bottom' | 'left' | 'right'"
         }
       ],
       "outputs": [
@@ -2578,7 +2619,8 @@
       "replaces": [
         "table",
         "mat-table",
-        "p-table"
+        "p-table",
+        "nz-table"
       ]
     },
     {
@@ -2589,15 +2631,15 @@
       "inputs": [
         {
           "name": "tabs",
-          "type": "unknown"
+          "type": "TabItem[] | string"
         },
         {
           "name": "activeTab",
-          "type": "unknown"
+          "type": "string"
         },
         {
           "name": "variant",
-          "type": "unknown"
+          "type": "TabsVariant | string"
         },
         {
           "name": "orientation",
@@ -2605,11 +2647,11 @@
         },
         {
           "name": "size",
-          "type": "unknown"
+          "type": "TabsSize | string"
         },
         {
           "name": "panel",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -2617,7 +2659,12 @@
       ],
       "replaces": [
         "mat-tab-group",
-        "class:tabs"
+        "class:tabs",
+        "mat-tab-nav-panel",
+        "mat-button-toggle-group",
+        "p-tabs",
+        "p-tabview",
+        "nz-tabset"
       ]
     },
     {
@@ -2650,7 +2697,7 @@
       "inputs": [
         {
           "name": "value",
-          "type": "unknown"
+          "type": "string | null | undefined"
         },
         {
           "name": "label",
@@ -2678,27 +2725,27 @@
         },
         {
           "name": "rows",
-          "type": "unknown"
+          "type": "number | string"
         },
         {
           "name": "maxLength",
-          "type": "unknown"
+          "type": "number | string | null"
         },
         {
           "name": "disabled",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "readonly",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "required",
-          "type": "unknown"
+          "type": "boolean | string"
         },
         {
           "name": "showCount",
-          "type": "unknown"
+          "type": "boolean | string"
         }
       ],
       "outputs": [
@@ -2718,7 +2765,9 @@
       "inputs": [],
       "outputs": [],
       "replaces": [
-        "class:toast"
+        "class:toast",
+        "p-toast",
+        "service:snackbar"
       ]
     },
     {
@@ -2742,7 +2791,8 @@
       ],
       "outputs": [],
       "replaces": [
-        "class:tooltip"
+        "class:tooltip",
+        "matTooltip"
       ]
     },
     {
@@ -2757,16 +2807,122 @@
         },
         {
           "name": "progress",
-          "type": "unknown"
+          "type": "number | string"
         }
       ],
       "outputs": [],
-      "replaces": []
+      "replaces": [
+        "mat-progress-bar"
+      ]
     }
   ],
+  "types": {
+    "ButtonVariant": "type ButtonVariant = 'primary' | 'secondary' | 'tertiary-outline';",
+    "ButtonSize": "type ButtonSize = 'sx' | 'sm' | 'md' | 'lg';",
+    "CardData": "interface CardData {\n    title: string;\n    subtitle?: string;\n    value?: string | number;\n    icon?: string;\n    trend?: 'up' | 'down' | 'neutral';\n    trendValue?: string;\n}",
+    "CardVariant": "type CardVariant = 'default' | 'teal' | 'warning' | 'critical';",
+    "CardSize": "type CardSize = 'sm' | 'md' | 'lg';",
+    "BadgeVariant": "type BadgeVariant = 'light' | 'dark';",
+    "BadgeColor": "type BadgeColor = 'success' | 'warning' | 'danger' | 'info';",
+    "BadgeSize": "type BadgeSize = 'sm' | 'md';",
+    "ModalSize": "type ModalSize = 'sm' | 'md' | 'lg';",
+    "NavLink": "interface NavLink {\n    label: string;\n    href: string;\n    active?: boolean;\n}",
+    "UserMenuItem": "interface UserMenuItem {\n    label: string;\n    icon?: string;\n    danger?: boolean;\n    disabled?: boolean;\n    dividerBefore?: boolean;\n    action: string;\n}",
+    "HeaderBadge": "interface HeaderBadge {\n    text: string;\n    color: string;\n    textColor?: string;\n}",
+    "HeaderSearchSuggestion": "interface HeaderSearchSuggestion {\n    label: string;\n    category: string;\n    [key: string]: unknown;\n}",
+    "IconSize": "type IconSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';",
+    "IconButtonVariant": "type IconButtonVariant = ButtonVariant;",
+    "IconButtonShape": "type IconButtonShape = 'circle' | 'square';",
+    "IconButtonSize": "type IconButtonSize = 'xs' | ButtonSize;",
+    "IconLinkState": "type IconLinkState = 'hover' | 'focus';",
+    "HeroCardTone": "type HeroCardTone = 'default' | 'warning' | 'warm';",
+    "HeroCardTrend": "type HeroCardTrend = 'up' | 'down';",
+    "HeroCardLinkState": "type HeroCardLinkState = 'hover' | 'focus';",
+    "SpinnerType": "type SpinnerType = 'dash' | 'dots';",
+    "SpinnerSize": "type SpinnerSize = 'sm' | 'md' | 'lg' | 'xl';",
+    "BreadcrumbItem": "interface BreadcrumbItem {\n    label: string;\n    route?: string;\n    iconName?: string;\n    icon?: string;\n}",
+    "BreadcrumbSeparator": "type BreadcrumbSeparator = 'chevron' | 'slash';",
+    "TooltipPosition": "type TooltipPosition = 'top' | 'bottom' | 'left' | 'right';",
+    "TooltipVariant": "type TooltipVariant = 'dark' | 'light' | 'teal';",
+    "FormSize": "type FormSize = 'sm' | 'md' | 'lg';",
+    "InputType": "type InputType = 'text' | 'email' | 'password' | 'number' | 'tel' | 'url' | 'search';",
+    "SelectOption": "interface SelectOption {\n    label: string;\n    value: any;\n    disabled?: boolean;\n    group?: string;\n    icon?: string;\n}",
+    "RadioOption": "interface RadioOption {\n    label: string;\n    value: any;\n    hint?: string;\n    disabled?: boolean;\n}",
+    "SearchSize": "type SearchSize = 'sm' | 'md' | 'lg';",
+    "SearchSuggestion": "interface SearchSuggestion {\n    label: string;\n    value: any;\n    category?: string;\n    icon?: string;\n    meta?: string;\n}",
+    "ToastType": "type ToastType = 'success' | 'error' | 'warning' | 'info';",
+    "ToastPosition": "type ToastPosition = 'top-right' | 'top-left' | 'top-center' | 'bottom-right' | 'bottom-left' | 'bottom-center';",
+    "ToastAction": "interface ToastAction {\n    label: string;\n    callback: () => void;\n}",
+    "ToastConfig": "interface ToastConfig {\n    message: string;\n    title?: string;\n    type?: ToastType;\n    duration?: number;\n    showProgress?: boolean;\n    dismissible?: boolean;\n    position?: ToastPosition;\n    action?: ToastAction;\n}",
+    "Toast": "interface Toast {\n    id: string;\n    message: string;\n    title?: string;\n    type: ToastType;\n    duration: number;\n    showProgress: boolean;\n    dismissible: boolean;\n    position: ToastPosition;\n    action?: ToastAction;\n    createdAt: number;\n    paused?: boolean;\n}",
+    "FilterType": "type FilterType = 'checkbox' | 'radio' | 'select' | 'range' | 'text' | 'date-range';",
+    "FilterOption": "interface FilterOption {\n    label: string;\n    value: any;\n    count?: number;\n}",
+    "FilterDef": "interface FilterDef {\n    id: string;\n    label: string;\n    type: FilterType;\n    options?: FilterOption[];\n    min?: number;\n    max?: number;\n    step?: number;\n    placeholder?: string;\n    collapsed?: boolean;\n    maxSelections?: number;\n}",
+    "FilterValues": "type FilterValues = Record<string, any>;",
+    "ActiveFilter": "interface ActiveFilter {\n    filterId: string;\n    filterLabel: string;\n    valueLabel: string;\n    value: any;\n}",
+    "SidebarNavItem": "interface SidebarNavItem {\n    id: string;\n    label: string;\n    iconName?: string;\n    icon?: string;\n    route?: string;\n    disabled?: boolean;\n    data?: Record<string, unknown>;\n    children?: SidebarNavItem[];\n    dividerAfter?: boolean;\n}",
+    "SidebarNavGroup": "interface SidebarNavGroup {\n    id: string;\n    label?: string;\n    items: SidebarNavItem[];\n}",
+    "SidebarUserMenuItem": "interface SidebarUserMenuItem {\n    id: string;\n    label: string;\n    iconName?: string;\n    icon?: string;\n    divider?: boolean;\n    disabled?: boolean;\n}",
+    "SidebarTheme": "interface SidebarTheme {\n    bg?: string;\n    textColor?: string;\n    activeColor?: string;\n    activeBg?: string;\n    hoverBg?: string;\n    borderColor?: string;\n    groupColor?: string;\n    avatarBg?: string;\n}",
+    "TableColumn": "interface TableColumn {\n    key: string;\n    label: string;\n    sortable?: boolean;\n    width?: string;\n    minWidth?: string;\n    align?: 'left' | 'center' | 'right';\n    type?: 'text' | 'number' | 'date' | 'currency' | 'badge' | 'pills' | 'link';\n    badgeMap?: Record<string, {\n        label?: string;\n        color?: string;\n        dot?: boolean;\n    }>;\n    onLinkClick?: (row: any) => void;\n    emptyPillsLabel?: string;\n    emptyPillsDisabled?: (row: any) => boolean;\n    onEmptyPillsClick?: (row: any) => void;\n    editable?: boolean;\n    required?: boolean;\n    minLength?: number;\n    maxLength?: number;\n    pattern?: string;\n    validationMessage?: string;\n}",
+    "TableAction": "interface TableAction {\n    label: string;\n    iconName?: string;\n    icon?: string;\n    action: (row: any) => void;\n    disabled?: (row: any) => boolean;\n}",
+    "SortDir": "type SortDir = 'asc' | 'desc' | '';",
+    "SortState": "interface SortState {\n    key: string;\n    dir: SortDir;\n}",
+    "ExpandTemplateContext": "interface ExpandTemplateContext {\n    $implicit: any;\n    index: number;\n}",
+    "TabItem": "interface TabItem {\n    id: string;\n    label: string;\n    iconName?: string;\n    icon?: string;\n    badge?: string | number;\n    disabled?: boolean;\n    forceState?: 'hover' | 'focus';\n}",
+    "TabsVariant": "type TabsVariant = 'line' | 'pill';",
+    "TabsOrientation": "type TabsOrientation = 'horizontal' | 'vertical';",
+    "TabsSize": "type TabsSize = 'sm' | 'md' | 'lg';",
+    "DatePickerMode": "type DatePickerMode = 'single' | 'range';",
+    "DateRange": "interface DateRange {\n    start: Date | null;\n    end: Date | null;\n}",
+    "DpCell": "interface DpCell {\n    date: Date;\n    ts: number;\n    cur: boolean;\n    today: boolean;\n    disabled: boolean;\n}",
+    "MultiSelectOption": "interface MultiSelectOption {\n    value: string | number;\n    label: string;\n    group?: string;\n    disabled?: boolean;\n}",
+    "PasswordStrength": "type PasswordStrength = 'weak' | 'fair' | 'strong' | 'very-strong';",
+    "ComboboxOption": "interface ComboboxOption {\n    value: string | number;\n    label: string;\n    group?: string;\n    description?: string;\n    disabled?: boolean;\n}",
+    "SkeletonVariant": "type SkeletonVariant = 'text' | 'circle' | 'rect' | 'card';",
+    "TagVariant": "type TagVariant = 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'info';",
+    "TagSize": "type TagSize = 'sm' | 'md';",
+    "ListItem": "interface ListItem {\n    id: string | number;\n    label: string;\n    description?: string;\n    icon?: string;\n    badge?: string;\n    meta?: string;\n    disabled?: boolean;\n    divider?: boolean;\n}",
+    "ListVariant": "type ListVariant = 'default' | 'bordered' | 'striped' | 'flush';",
+    "MenuItem": "interface MenuItem {\n    id: string;\n    label: string;\n    icon?: string;\n    disabled?: boolean;\n    danger?: boolean;\n    dividerBefore?: boolean;\n    shortcut?: string;\n    forceState?: 'hover' | 'focus';\n    children?: MenuItem[];\n    data?: Record<string, unknown>;\n}",
+    "MenuPlacement": "type MenuPlacement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end';",
+    "MenuVariant": "type MenuVariant = 'default' | 'outline' | 'ghost' | 'primary';",
+    "MenuFocusTarget": "type MenuFocusTarget = 'first' | 'last';",
+    "EditableRowSaveEvent": "interface EditableRowSaveEvent {\n    index: number;\n    row: any;\n    oldRow: any;\n}",
+    "EditableRowEvent": "interface EditableRowEvent {\n    index: number;\n    row: any;\n}",
+    "FormDialogField": "interface FormDialogField {\n    key: string;\n    label: string;\n    type?: 'text' | 'number' | 'email' | 'password' | 'textarea' | 'select';\n    placeholder?: string;\n    required?: boolean;\n    readonly?: boolean;\n    options?: SelectOption[];\n    span?: 'full' | 'half';\n}",
+    "FormDialogSaveEvent": "interface FormDialogSaveEvent {\n    data: Record<string, any>;\n}",
+    "PaginationChangeEvent": "interface PaginationChangeEvent {\n    page: number;\n    pageSize: number;\n}",
+    "AccordionVariant": "type AccordionVariant = 'default' | 'bordered';",
+    "AccordionItem": "interface AccordionItem {\n    id: string | number;\n    title: string;\n    content: string;\n    contentHtml?: string;\n    icon?: string;\n    subtitle?: string;\n    disabled?: boolean;\n}",
+    "AvatarMenuItem": "interface AvatarMenuItem {\n    label: string;\n    action: string;\n    iconName?: string;\n    danger?: boolean;\n    disabled?: boolean;\n    dividerBefore?: boolean;\n}",
+    "AvatarSize": "type AvatarSize = 'sm' | 'md' | 'lg';",
+    "PopoverPlacement": "type PopoverPlacement = 'top' | 'top-start' | 'top-end' | 'bottom' | 'bottom-start' | 'bottom-end' | 'left' | 'right';",
+    "PopoverTriggerMode": "type PopoverTriggerMode = 'click' | 'hover' | 'manual';",
+    "EmptyStateSize": "type EmptyStateSize = 'sm' | 'md' | 'lg';",
+    "DropzoneFileStatus": "type DropzoneFileStatus = 'pending' | 'uploading' | 'done' | 'error';",
+    "DropzoneFile": "interface DropzoneFile {\n    id: string;\n    file: File;\n    name: string;\n    size: number;\n    status: DropzoneFileStatus;\n    progress?: number;\n    errorMessage?: string;\n}",
+    "DropzoneRejection": "interface DropzoneRejection {\n    file: File;\n    reason: 'type' | 'size';\n}",
+    "SidePanelSize": "type SidePanelSize = 'sm' | 'md' | 'lg';",
+    "SidePanelStep": "interface SidePanelStep {\n    id: string;\n    label: string;\n}"
+  },
+  "services": {
+    "ToastService": [
+      "configure(opts: {\n        position?: ToastPosition;\n        duration?: number;\n        maxToasts?: number;\n    })",
+      "show(config: ToastConfig)",
+      "pause(id: string)",
+      "resume(id: string)",
+      "success(message: string, config?: Partial<ToastConfig>)",
+      "error(message: string, config?: Partial<ToastConfig>)",
+      "warning(message: string, config?: Partial<ToastConfig>)",
+      "info(message: string, config?: Partial<ToastConfig>)",
+      "dismiss(id: string)",
+      "dismissAll()"
+    ]
+  },
   "source": "C:/JAVA_MS_2027/PLATFORM/UI-LIB-TEST/tenant-management-service/ui/node_modules/@solifi/platform-ui-lib",
   "ref": null,
   "commit": null,
-  "indexedAt": "2026-12-11T10:47:40+00:00",
+  "indexedAt": "2026-12-14T11:36:01+00:00",
   "mappingReviewed": false
 }

@@ -15,17 +15,30 @@ sys.path.insert(0, str(PROJECT))
 
 from langgraph.types import Command  # noqa: E402
 
-from pod import indexer, runner, store  # noqa: E402
+from pod import indexer, runner, shell, store  # noqa: E402
 
 
 def tearDownModule():
     shutil.rmtree(HOME, ignore_errors=True)
 
 
+HOME = "migrate-src_app_home"  # the component of the sample app the codemod converts
+INLINE = "migrate-src_app_inline"  # template inside the .ts file: only the AI agent can convert it
+
+
 class Pipeline(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         indexer.index(str(FIXTURES / "library"), force=True)
+        # Whatever credentials this machine has, a test must never reach a real AI service.
+        from unittest import mock
+        from pod.agents import llm
+        cls._no_ai = mock.patch.object(llm, "_ask_once", side_effect=RuntimeError("tests never call a real AI service"))
+        cls._no_ai.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._no_ai.stop()
 
     def copy_of_app(self, git=False):
         app = Path(tempfile.mkdtemp(prefix="pod-app-"))
@@ -42,8 +55,15 @@ class Pipeline(unittest.TestCase):
         runner.drive(run, value)
         return run
 
-    def decide(self, run, approved=True, selection=None):
-        runner.drive(run, Command(resume={"approved": approved, "selection": selection, "by": "test"}))
+    def start_with_ai(self, source):
+        self.source = Path(source)
+        run, value = runner.create(source=str(source), audit=False, allow_ai=True)
+        runner.drive(run, value)
+        return run
+
+    def decide(self, run, approved=True, selection=None, all_remaining=False):
+        runner.drive(run, Command(resume={"approved": approved, "selection": selection, "by": "test",
+                                          "all": bool(approved and all_remaining)}))
         return store.read_json(store.RUNS / run / "state.json")
 
     def template(self, run):
@@ -52,6 +72,38 @@ class Pipeline(unittest.TestCase):
     def log(self, run):
         return subprocess.run(["git", "-C", str(store.WORK / run), "log", "--format=%s"],
                               capture_output=True, text=True).stdout.splitlines()
+
+    def test_what_the_codemod_leaves_goes_to_the_ai_agent_once(self):
+        from unittest import mock
+        from pod.agents import llm
+        sent = []
+
+        def agent(app, paths, items, catalog):
+            sent.extend((i["file"], i["element"]) for i in items)
+            return llm.Edits(files=[], notes=[], kept=[])   # it keeps everything, as for a cell the library cannot draw
+
+        def run_all(source):
+            run = self.start_with_ai(source)
+            self.decide(run)
+            state = self.decide(run, selection=["button", "input", "textarea"])
+            while state["status"] == "waiting":
+                state = self.decide(run, all_remaining=True)
+            return state
+
+        app = self.copy_of_app()
+        with mock.patch.object(llm, "available", lambda: (True, "fake")), \
+             mock.patch.object(llm, "check_sign_in", lambda: (True, "")), \
+             mock.patch.object(llm, "migrate_component", agent), mock.patch.object(llm, "repair", lambda *a, **k: []):
+            first = run_all(app)
+            self.assertEqual(first["status"], "completed")
+            self.assertIn(("src/app/home.html", "button"), sent, "the icon button the codemod skips is not dropped")
+            self.assertLess(first["coverage"]["percent"], 100)
+            kept = [i for f in first["coverage"]["files"] for i in f["items"]]
+            self.assertTrue(kept and all(i["reason"] for i in kept), "everything left says why")
+            sent.clear()
+            second = run_all(app)
+            self.assertEqual(sent, [], "unchanged files are not sent to the AI agent again")
+            self.assertEqual(second["components"], [], "and nothing is migrated twice")
 
     def test_full_run_with_approvals(self):
         run = self.start()
@@ -62,11 +114,15 @@ class Pipeline(unittest.TestCase):
         self.assertEqual([o["type"] for o in state["gate"]["options"]], ["button", "input", "textarea"])
         state = self.decide(run, selection=["button", "input", "textarea"])
         self.assertEqual(state["gate"]["step"], "library")
-        for step in ("migrate-button", "migrate-input", "migrate-textarea"):
-            state = self.decide(run)
-            self.assertEqual(state["gate"]["step"], step)
+        state = self.decide(run)              # library approved: the components follow, under it
+        self.assertEqual(state["gate"]["step"], HOME, "one step per component, all element types together")
+        self.assertEqual([c["key"] for c in state["components"]], [HOME, INLINE], "an inline template is listed, not silently ignored")
+        self.assertTrue((self.source / "ui" / "library.txt").exists(), "an approved step is in your folder at once")
+        self.assertEqual(state["local"]["conflicts"], [])
         state = self.decide(run)
         self.assertEqual(state["status"], "completed")
+        self.assertEqual(state["steps"][INLINE]["status"], "skipped")
+        self.assertIn("AI agent", state["steps"][INLINE]["summary"], "and it says why")
 
         html = self.template(run)
         self.assertIn('(buttonClick)="save()"', html)
@@ -79,22 +135,24 @@ class Pipeline(unittest.TestCase):
         component = (store.WORK / run / "ui" / "src" / "app" / "home.ts").read_text(encoding="utf-8")
         for name in ("ButtonComponent", "PuiInputComponent", "PuiTextareaComponent"):
             self.assertIn(name, component)
-        self.assertEqual(len(self.log(run)) - len(self.log_base()), 4)
+        self.assertEqual(len(self.log(run)) - len(self.log_base()), 2, "the library, then the component")
         self.assertTrue((store.RUNS / run / "migration.patch").read_text(encoding="utf-8").strip())
-        live = (store.RUNS / run / "logs" / "live.log").read_text(encoding="utf-8")
-        self.assertIn("=== library ===", live)
+        live = (store.RUNS / run / "live.log").read_text(encoding="utf-8")
+        self.assertIn("=== library: committed", live)
+        self.assertIn(f"=== {HOME}: committed", live)
         mine = self.source / "ui" / "src" / "app" / "home.html"
         self.assertIn("<pui-lib-textarea", mine.read_text(encoding="utf-8"), "approved changes land in your own folder")
         self.assertEqual(state["local"]["conflicts"], [])
         self.assertTrue((self.source / "ui" / "library.txt").exists())
         self.assertIn("<button", (FIXTURES / "app" / "ui" / "src" / "app" / "home.html").read_text(encoding="utf-8"))
 
-        runner.rollback(run, "migrate-textarea")
+        runner.rollback(run, HOME)
         runner._active[run].join()
-        self.assertIn("<textarea", self.template(run))
-        self.assertIn("<pui-lib-input", self.template(run))
-        self.assertIn("<textarea", mine.read_text(encoding="utf-8"), "a rolled back step leaves your folder too")
-        self.assertIn("<pui-lib-input", mine.read_text(encoding="utf-8"))
+        for text in (self.template(run), mine.read_text(encoding="utf-8")):
+            self.assertIn("<textarea", text)
+            self.assertNotIn("pui-lib-", text, "the component goes back as a whole, and out of your folder too")
+        ts = (self.source / "ui" / "src" / "app" / "home.ts").read_text(encoding="utf-8")
+        self.assertNotIn("PuiInputComponent", ts, "and so does its TypeScript")
 
     def test_git_repository_gets_edits_only_no_branch_no_commit(self):
         app = self.copy_of_app(git=True)
@@ -134,10 +192,410 @@ class Pipeline(unittest.TestCase):
         self.decide(run)
         self.decide(run, selection=["button", "textarea"])
         self.decide(run)                       # library
-        state = self.decide(run, approved=False)  # buttons
-        self.assertEqual(state["steps"]["migrate-button"]["status"], "rejected")
-        self.assertEqual(state["gate"]["step"], "migrate-textarea")
-        self.assertNotIn("pui-lib-button", self.template(run))
+        state = self.decide(run, approved=False)  # the component
+        self.assertEqual(state["steps"][HOME]["status"], "rejected")
+        self.assertEqual(state["status"], "completed")
+        self.assertNotIn("pui-lib-", self.template(run))
+
+    def test_skipping_a_running_step_undoes_it_and_goes_on(self):
+        from pod import graph
+        real = graph.verify.run
+
+        def skipped(clone, run_dir, label, baseline=None):
+            if label == HOME:
+                shell.CURRENT.get().skip()  # what the Skip button does while this step runs
+                shell.checkpoint()
+            return real(clone, run_dir, label, baseline)
+
+        graph.verify.run = skipped
+        try:
+            run = self.start()
+            self.decide(run)
+            self.decide(run, selection=["button", "textarea"])
+            state = self.decide(run)          # library, approved
+            self.assertEqual(state["steps"][HOME]["status"], "skipped")
+            self.assertEqual(state["status"], "completed", "nothing else was waiting, so the run finished")
+            self.assertNotIn("pui-lib-", self.template(run))
+        finally:
+            graph.verify.run = real
+
+    def test_skipping_the_angular_upgrade_still_migrates(self):
+        from pod import graph
+        real_verify, real_hops, real_upgrade = graph.verify.run, graph.setup.upgrade_hops, graph.setup.upgrade
+
+        def skipped(clone, run_dir, label, baseline=None):
+            if label == "upgrade-20":
+                shell.CURRENT.get().skip()
+                shell.checkpoint()
+            return real_verify(clone, run_dir, label, baseline)
+
+        graph.verify.run, graph.setup.upgrade_hops, graph.setup.upgrade = skipped, (lambda profile, catalog: [20]), (lambda *a: None)
+        real_add, legacy_seen = graph.setup.add_library, []
+        graph.setup.add_library = lambda app, package, log, legacy=False: (legacy_seen.append(legacy), real_add(app, package, log, legacy))[1]
+        try:
+            run = self.start()
+            self.decide(run)
+            state = self.decide(run, selection=["button"])
+            self.assertEqual(state["steps"]["upgrade-20"]["status"], "skipped")
+            self.assertEqual(state["status"], "waiting", "the run goes on instead of ending")
+            self.assertEqual(state["gate"]["step"], "library", "the library step follows the skipped upgrade")
+            state = self.decide(run)          # library
+            self.assertEqual(state["gate"]["step"], HOME)
+            self.assertEqual(self.decide(run)["status"], "completed")
+            self.assertIn("pui-lib-button", self.template(run))
+            self.assertEqual(legacy_seen, [True], "the library is installed tolerating the old Angular")
+        finally:
+            graph.verify.run, graph.setup.upgrade_hops, graph.setup.upgrade = real_verify, real_hops, real_upgrade
+            graph.setup.add_library = real_add
+
+    def test_a_step_skipped_by_mistake_can_be_run_again(self):
+        from pod import graph
+        real = graph.verify.run
+        press = {"skip": True}
+
+        def maybe_skip(clone, run_dir, label, baseline=None):
+            if label == "library" and press["skip"]:
+                shell.CURRENT.get().skip()
+                shell.checkpoint()
+            return real(clone, run_dir, label, baseline)
+
+        graph.verify.run = maybe_skip
+        try:
+            run = self.start()
+            self.decide(run)
+            state = self.decide(run, selection=["button"])
+            self.assertEqual(state["steps"]["library"]["status"], "skipped")
+            self.assertEqual(state["status"], "stopped")
+            press["skip"] = False
+            runner.drive(run, None, redo="library")     # what the Run again button starts
+            state = store.read_json(store.RUNS / run / "state.json")
+            self.assertEqual(state["status"], "waiting")
+            self.assertEqual(state["gate"]["step"], "library", "the step is back at its review")
+            state = self.decide(run)
+            self.assertEqual(state["gate"]["step"], HOME, "and the migration carries on from there")
+            self.assertEqual(self.decide(run)["status"], "completed")
+            self.assertIn("pui-lib-button", self.template(run))
+        finally:
+            graph.verify.run = real
+
+    def test_running_the_library_step_again_starts_the_components_again(self):
+        run = self.start()
+        self.decide(run)
+        self.decide(run, selection=["button", "input", "textarea"])
+        self.decide(run)                                   # library
+        self.assertEqual(self.decide(run)["status"], "completed")   # the component
+        runner.rollback(run, HOME)                         # the component is undone...
+        runner._active[run].join()
+        runner.drive(run, None, redo="library")            # ...then the library step is run again
+        state = store.read_json(store.RUNS / run / "state.json")
+        self.assertEqual(state["status"], "waiting")
+        self.assertEqual(state["gate"]["step"], HOME, "the components start again; they are not forgotten")
+
+    def test_a_failed_angular_upgrade_can_be_skipped(self):
+        from pod import graph
+        real_hops, real_upgrade = graph.setup.upgrade_hops, graph.setup.upgrade
+
+        def broken(*args):
+            raise RuntimeError("ng update failed")
+
+        graph.setup.upgrade_hops, graph.setup.upgrade = (lambda profile, catalog: [20]), broken
+        try:
+            run = self.start()
+            self.decide(run)
+            state = self.decide(run, selection=["button"])
+            self.assertEqual(state["status"], "failed")
+            self.assertEqual(state["current"], "upgrade-20")
+            runner.skip(run)                     # what the button next to Retry starts
+            runner._active[run].join()
+            state = store.read_json(store.RUNS / run / "state.json")
+            self.assertEqual(state["steps"]["upgrade-20"]["status"], "skipped")
+            self.assertEqual(state["status"], "waiting")
+            self.assertEqual(state["gate"]["step"], "library", "the run goes on to the library")
+        finally:
+            graph.setup.upgrade_hops, graph.setup.upgrade = real_hops, real_upgrade
+
+    def test_install_retries_when_the_library_in_package_json_clashes_with_old_angular(self):
+        from pod.agents import setup
+        calls = []
+
+        def fake_run(cmd, cwd, **kwargs):
+            calls.append(cmd)
+            return (0, "ok") if "--legacy-peer-deps" in cmd else (1, "npm error code ERESOLVE")
+
+        real_run, flag = setup.shell.run, os.environ.pop("POD_FAKE_BUILD")
+        setup.shell.run = fake_run
+        try:
+            (Path(tempfile.mkdtemp()) / "x").mkdir()
+            app = Path(tempfile.mkdtemp())
+            setup.install(app, app / "log.txt")
+        finally:
+            setup.shell.run = real_run
+            os.environ["POD_FAKE_BUILD"] = flag
+        self.assertIn("--legacy-peer-deps", calls[-1])
+
+    def test_finished_run_installs_and_builds_your_folder_and_can_check_again(self):
+        app = self.copy_of_app()
+        (app / "ui" / "angular.json").write_text("{}", encoding="utf-8")   # the folder check is for Angular apps
+        run = self.start(app)
+        self.decide(run)
+        self.decide(run, selection=["button", "input", "textarea"])
+        self.decide(run)                        # library
+        state = self.decide(run)                # the component: the run is over
+        check = state["local"]["check"]
+        self.assertTrue(check["ok"], check)
+        self.assertEqual(state["local"]["appDir"], "ui")
+        runner.check_folder(run)                # the "Check my folder again" button
+        runner._active[run].join()
+        state = store.read_json(store.RUNS / run / "state.json")
+        self.assertTrue(state["local"]["check"]["ok"])
+        self.assertFalse(state["checking"])
+
+    def test_components_are_refused_while_the_library_is_not_installed(self):
+        run = self.start()
+        self.decide(run)
+        self.decide(run, selection=["button"])
+        state = self.decide(run, approved=False)           # the library step is rejected
+        self.assertEqual(state["status"], "stopped")
+        self.assertFalse([k for k in state["steps"] if k.startswith("migrate-")], "no component is touched without the library")
+        with self.assertRaises(runner.Refused):
+            runner.redo(run, HOME)
+
+    def add_shell(self, app, with_sidebar=True):
+        base = app / "ui" / "src" / "app"
+        (base / "shell").mkdir(parents=True)
+        (base / "layout").mkdir()
+        (base / "shell" / "shell.component.ts").write_text(
+            "import { Component } from '@angular/core';\nimport { RouterOutlet } from '@angular/router';\n"
+            "import { HeaderComponent } from '../layout/header.component';\nimport { SidebarComponent } from '../layout/sidebar.component';\n"
+            "@Component({ selector: 'app-shell', standalone: true, imports: [RouterOutlet, HeaderComponent, SidebarComponent],"
+            " templateUrl: './shell.component.html' })\nexport class ShellComponent {}\n", encoding="utf-8")
+        (base / "shell" / "shell.component.html").write_text(
+            ("<app-sidebar></app-sidebar>\n" if with_sidebar else "") + "<app-header></app-header>\n<main><router-outlet></router-outlet></main>\n",
+            encoding="utf-8")
+        for name, tag in (("header", "app-header"), ("sidebar", "app-sidebar")):
+            (base / "layout" / f"{name}.component.ts").write_text(
+                f"import {{ Component }} from '@angular/core';\n@Component({{ selector: '{tag}', standalone: true, "
+                f"templateUrl: './{name}.component.html' }})\nexport class {name.title()}Component {{}}\n", encoding="utf-8")
+        (base / "layout" / "header.component.html").write_text(
+            "<header><h1>Sample</h1>" + ("" if with_sidebar else '<nav><a routerLink="/a">A</a><a routerLink="/b">B</a></nav>') + "</header>\n", encoding="utf-8")
+        (base / "layout" / "sidebar.component.html").write_text('<nav class="sidebar"><a>Home</a></nav>\n', encoding="utf-8")
+
+    def test_the_app_shell_is_found_with_its_kind(self):
+        for with_sidebar, kind in ((True, "sidebar"), (False, "menu")):
+            app = self.copy_of_app()
+            self.add_shell(app, with_sidebar)
+            info = store.run_node("shell.mjs", stdin=store.dumps({"app": str(app / "ui")}))
+            self.assertTrue(info["found"])
+            self.assertEqual(info["kind"], kind)
+            self.assertEqual(info["shell"]["className"], "ShellComponent")
+            self.assertIn("src/app/shell/shell.component.html", info["files"])
+            self.assertFalse(info["migrated"])
+
+    def test_a_single_component_app_without_a_router_still_has_a_shell(self):
+        app = Path(tempfile.mkdtemp(prefix="pod-app-"))
+        (app / "src" / "app").mkdir(parents=True)
+        (app / "src" / "app" / "app.component.ts").write_text(
+            "import { Component } from '@angular/core';\n@Component({ selector: 'app-root', template: `\n"
+            "<header><nav><a href=\"#about\">About</a></nav></header>\n<section id=\"about\">Hi</section>\n` })\n"
+            "export class AppComponent {}\n", encoding="utf-8")
+        info = store.run_node("shell.mjs", stdin=store.dumps({"app": str(app)}))
+        self.assertTrue(info["found"])
+        self.assertEqual(info["kind"], "menu")
+        self.assertFalse(info["outlet"], "there is no router outlet to keep")
+        self.assertEqual(info["files"], ["src/app/app.component.ts"])
+
+    def test_the_shell_is_listed_first_and_skipped_clearly_without_the_ai_agent(self):
+        app = self.copy_of_app()
+        self.add_shell(app)
+        run = self.start(app)
+        self.decide(run)
+        self.decide(run, selection=["button", "input", "textarea"])
+        state = self.decide(run)               # library
+        keys = [c["key"] for c in state["components"]]
+        self.assertEqual(keys[0], "migrate-shell", "the entry point comes before every other component")
+        self.assertEqual(state["steps"]["migrate-shell"]["status"], "skipped")
+        self.assertIn("Allow the AI agent", state["steps"]["migrate-shell"]["summary"])
+        self.assertEqual(state["gate"]["step"], HOME, "the rest of the migration goes on")
+
+    def test_the_ai_agent_migrates_the_shell_first_and_it_is_never_auto_approved(self):
+        from pod.agents import llm
+        app = self.copy_of_app()
+        self.add_shell(app)
+        seen = {}
+
+        def fake_migrate(folder, info, catalog):
+            seen["kind"] = info["kind"]
+            (folder / info["shell"]["html"]).write_text(
+                "<pui-lib-app-shell headerAppTitle=\"Sample\"><router-outlet></router-outlet></pui-lib-app-shell>\n", encoding="utf-8")
+            code = folder / info["shell"]["ts"]
+            code.write_text(code.read_text(encoding="utf-8").replace("RouterOutlet, HeaderComponent, SidebarComponent",
+                                                                     "RouterOutlet, PuiAppShellComponent") +
+                            "// PuiAppShellComponent\n", encoding="utf-8")
+            return ["header and menu mapped"]
+
+        real = (llm.available, llm.migrate_shell, llm.migrate_component, llm.repair)
+        llm.available, llm.migrate_shell = (lambda: (True, "fake")), fake_migrate
+        llm.migrate_component, llm.repair = (lambda *a, **k: llm.Edits(files=[], notes=[])), (lambda *a, **k: [])   # no network in tests
+        try:
+            run, value = runner.create(source=str(app), audit=False, allow_ai=True)
+            self.source = app
+            runner.drive(run, value)
+            self.decide(run)
+            self.decide(run, selection=["button", "input", "textarea"])
+            state = self.decide(run)           # library
+            self.assertEqual(state["gate"]["step"], "migrate-shell", "the shell is reviewed first")
+            self.assertEqual(seen["kind"], "sidebar")
+            state = self.decide(run, all_remaining=True)   # "approve this and all remaining"
+            self.assertEqual(state["steps"]["migrate-shell"]["status"], "committed")
+            self.assertEqual(state["status"], "completed", "everything after the shell went through without asking")
+            self.assertIn("pui-lib-app-shell", (app / "ui" / "src" / "app" / "shell" / "shell.component.html").read_text(encoding="utf-8"))
+        finally:
+            llm.available, llm.migrate_shell, llm.migrate_component, llm.repair = real
+
+    def test_the_ai_agent_can_be_turned_on_later_and_the_skipped_shell_run_again(self):
+        from pod.agents import llm
+        app = self.copy_of_app()
+        self.add_shell(app)
+
+        def fake_migrate(folder, info, catalog):
+            (folder / info["shell"]["html"]).write_text(
+                "<pui-lib-app-shell><router-outlet></router-outlet></pui-lib-app-shell>\n", encoding="utf-8")
+            code = folder / info["shell"]["ts"]
+            code.write_text(code.read_text(encoding="utf-8").replace("RouterOutlet, HeaderComponent, SidebarComponent",
+                                                                     "RouterOutlet, PuiAppShellComponent"), encoding="utf-8")
+            return []
+
+        run = self.start(app)                  # started with the AI agent off
+        self.decide(run)
+        self.decide(run, selection=["button"])
+        state = self.decide(run)               # library
+        self.assertEqual(state["steps"]["migrate-shell"]["status"], "skipped")
+        self.assertEqual(self.decide(run)["status"], "completed")
+        real = (llm.available, llm.migrate_shell, llm.migrate_component, llm.repair)
+        llm.available, llm.migrate_shell = (lambda: (False, "no credentials")), fake_migrate
+        try:
+            with self.assertRaises(runner.Refused) as refused:
+                runner.redo(run, "migrate-shell", True)
+            self.assertIn("no credentials", str(refused.exception))
+            llm.available = lambda: (True, "fake")
+            llm.migrate_component, llm.repair = (lambda *a, **k: llm.Edits(files=[], notes=[])), (lambda *a, **k: [])
+            runner.redo(run, "migrate-shell", True)   # the button 'Turn on the AI agent and run again'
+            runner._active[run].join()
+            state = store.read_json(store.RUNS / run / "state.json")
+            self.assertTrue(state["allowAi"])
+            self.assertEqual(state["status"], "waiting")
+            self.assertEqual(state["gate"]["step"], "migrate-shell")
+            self.assertEqual(self.decide(run)["steps"]["migrate-shell"]["status"], "committed")
+        finally:
+            llm.available, llm.migrate_shell, llm.migrate_component, llm.repair = real
+
+    def test_a_shell_the_ai_agent_gets_wrong_is_not_kept(self):
+        from pod.agents import llm
+        app = self.copy_of_app()
+        self.add_shell(app)
+        real = (llm.available, llm.migrate_shell, llm.migrate_component, llm.repair)
+        llm.available, llm.migrate_shell = (lambda: (True, "fake")), (lambda folder, info, catalog: ["did nothing useful"])
+        llm.migrate_component, llm.repair = (lambda *a, **k: llm.Edits(files=[], notes=[])), (lambda *a, **k: [])   # no network in tests
+        try:
+            run, value = runner.create(source=str(app), audit=False, allow_ai=True)
+            self.source = app
+            runner.drive(run, value)
+            self.decide(run)
+            self.decide(run, selection=["button"])
+            state = self.decide(run)           # library
+            self.assertEqual(state["steps"]["migrate-shell"]["status"], "rolled_back")
+            self.assertIn("app-sidebar", (app / "ui" / "src" / "app" / "shell" / "shell.component.html").read_text(encoding="utf-8"),
+                          "the old shell is untouched")
+        finally:
+            llm.available, llm.migrate_shell, llm.migrate_component, llm.repair = real
+
+    def test_the_library_and_the_shell_go_ahead_even_when_there_is_nothing_for_the_codemod(self):
+        app = self.copy_of_app()
+        base = app / "ui" / "src" / "app"
+        for html in list(base.rglob("*.html")):
+            html.write_text("<p>nothing to convert here</p>\n", encoding="utf-8")
+        for code in base.rglob("*.ts"):
+            code.write_text(code.read_text(encoding="utf-8").replace("<button", "<span").replace("</button>", "</span>")
+                            .replace("<input", "<span").replace("<textarea", "<span").replace("</textarea>", "</span>"), encoding="utf-8")
+        self.add_shell(app)
+        run = self.start(app)
+        state = self.decide(run)                 # confirm the detected technology
+        self.assertEqual(state["gate"]["kind"], "plan")
+        self.assertTrue(state["gate"]["canMigrate"], "the library and the app shell do not depend on plain buttons")
+        self.assertEqual(len(state["gate"]["steps"]), 3)
+        state = self.decide(run, selection=[])   # no element types ticked
+        self.assertEqual(state["gate"]["step"], "library")
+        state = self.decide(run)
+        self.assertEqual(state["steps"]["library"]["status"], "committed")
+        self.assertEqual([c["key"] for c in state["components"]], ["migrate-shell"], "the shell is still planned")
+        self.assertEqual(state["steps"]["migrate-shell"]["status"], "skipped", "AI is off, so it is skipped with the reason")
+        self.assertEqual(state["status"], "completed")
+
+    def test_the_library_is_installed_from_the_registry_first_and_the_shipped_copy_is_the_fallback(self):
+        from pod.agents import setup
+        calls = []
+
+        def fake_check(cmd, cwd, **kwargs):
+            calls.append(cmd)
+            if any(str(c).startswith("@solifi/platform-ui-lib@") for c in cmd):
+                raise RuntimeError("npm error code E401")
+            return ""
+
+        real, flag = setup.shell.check, os.environ.pop("POD_FAKE_BUILD")
+        setup.shell.check = fake_check
+        said = []
+        real_say, setup.shell.say = setup.shell.say, said.append
+        try:
+            app = Path(tempfile.mkdtemp())
+            (app / "angular.json").write_text('{"projects": {"a": {"architect": {"build": {"options": {}}}}}}', encoding="utf-8")
+            tarball = Path(tempfile.mkdtemp()) / "solifi-platform-ui-lib-1.1.0.tgz"
+            tarball.write_bytes(b"x")
+            spec = setup.add_library_from_registry_first(app, "1.1.0", str(tarball), app / "log.txt")
+        finally:
+            setup.shell.check, setup.shell.say = real, real_say
+            os.environ["POD_FAKE_BUILD"] = flag
+        self.assertIn("--save-exact", calls[0], "the version is pinned in package.json")
+        self.assertTrue(spec.startswith("./vendor/"), "the shipped copy is used when the registry says no")
+        self.assertTrue(any("npm registry" in line for line in said), "and the person is told why")
+
+    def test_nothing_is_checked_or_claimed_when_nothing_was_changed(self):
+        app = self.copy_of_app()
+        (app / "ui" / "angular.json").write_text("{}", encoding="utf-8")
+        run = self.start(app)
+        state = self.decide(run, approved=False)   # stop at the first gate
+        self.assertNotIn("check", state.get("local") or {})
+        with self.assertRaises(runner.Refused) as refused:
+            runner.check_folder(run)
+        self.assertIn("not changed anything", str(refused.exception))
+
+    def test_stop_now_can_be_continued(self):
+        from pod import graph
+        real = graph.verify.run
+        press = {"stop": True}
+
+        def maybe_stop(clone, run_dir, label, baseline=None):
+            if label == HOME and press["stop"]:
+                shell.CURRENT.get().stop()
+                shell.checkpoint()
+            return real(clone, run_dir, label, baseline)
+
+        graph.verify.run = maybe_stop
+        try:
+            run = self.start()
+            self.decide(run)
+            self.decide(run, selection=["button"])
+            state = self.decide(run)                     # library approved, buttons stopped
+            self.assertEqual(state["status"], "interrupted")
+            self.assertIn("Continue", state["error"])
+            self.assertNotIn("pui-lib-button", self.template(run), "the unfinished step was undone")
+            press["stop"] = False
+            runner.drive(run, None)                      # what Continue from this step starts
+            state = store.read_json(store.RUNS / run / "state.json")
+            self.assertEqual(state["status"], "waiting")
+            self.assertEqual(state["gate"]["step"], HOME)
+            self.assertEqual(self.decide(run)["status"], "completed")
+        finally:
+            graph.verify.run = real
 
     def test_failed_check_rolls_the_step_back(self):
         app = self.copy_of_app()
@@ -147,7 +605,7 @@ class Pipeline(unittest.TestCase):
 
         def failing(clone, run_dir, label, baseline=None):
             result = real(clone, run_dir, label, baseline)
-            if label == "migrate-button":
+            if label == HOME:
                 result.update(ok=False, buildError="boom")
             return result
 
@@ -158,7 +616,7 @@ class Pipeline(unittest.TestCase):
             self.decide(run, selection=["button"])
             state = self.decide(run)
             self.assertEqual(state["gate"]["kind"], "failed")
-            self.assertEqual(state["steps"]["migrate-button"]["status"], "rolled_back")
+            self.assertEqual(state["steps"][HOME]["status"], "rolled_back")
             self.assertNotIn("pui-lib-button", self.template(run))
             self.assertEqual(self.decide(run)["status"], "completed")
         finally:
@@ -181,10 +639,38 @@ class Pipeline(unittest.TestCase):
             graph.setup.add_library = real
         self.assertEqual(state["status"], "failed")
         self.assertEqual(state["steps"]["library"]["status"], "failed")
-        self.assertNotIn("migrate-button", state["steps"])
+        self.assertNotIn(HOME, state["steps"])
         runner.drive(run, None)  # retry
         state = store.read_json(store.RUNS / run / "state.json")
         self.assertEqual(state["gate"]["step"], "library")
+
+    def test_each_component_changes_template_and_typescript_together_and_approve_all(self):
+        app = self.copy_of_app()
+        folder = app / "ui" / "src" / "app" / "b"
+        folder.mkdir()
+        (folder / "b.component.ts").write_text("import { Component } from '@angular/core';\n@Component({ selector: 'app-b', "
+                                              "standalone: false, templateUrl: './b.component.html' })\nexport class BComponent {}\n", encoding="utf-8")
+        (folder / "b.component.html").write_text('<button (click)="go()">Go</button>\n', encoding="utf-8")
+        (folder / "b.module.ts").write_text("import { NgModule } from '@angular/core';\nimport { BComponent } from './b.component';\n"
+                                           "@NgModule({ declarations: [BComponent] })\nexport class BModule {}\n", encoding="utf-8")
+        run = self.start(app)
+        self.decide(run)
+        self.decide(run, selection=["button"])
+        state = self.decide(run)              # library
+        first = "migrate-src_app_b_b_component"
+        self.assertEqual([c["key"] for c in state["components"]], [first, HOME, INLINE])
+        self.assertEqual(state["gate"]["step"], first, "components are migrated one at a time")
+        clone = store.WORK / run / "ui" / "src" / "app"
+        self.assertIn("pui-lib-button", (clone / "b" / "b.component.html").read_text(encoding="utf-8"))
+        module = (clone / "b" / "b.module.ts").read_text(encoding="utf-8")
+        self.assertIn("imports: [ButtonComponent]", module, "its module learns about the new component, or the app would break")
+        self.assertIn(f"from '{indexer.latest()['library']}'", module)
+        self.assertNotIn("pui-lib-", (clone / "home.html").read_text(encoding="utf-8"), "the next component is not touched yet")
+        state = self.decide(run, all_remaining=True)
+        self.assertEqual(state["status"], "completed", "approve-all took the remaining component without asking")
+        self.assertEqual(state["steps"][HOME]["status"], "committed")
+        self.assertIn("pui-lib-button", (app / "ui" / "src" / "app" / "home.html").read_text(encoding="utf-8"))
+        self.assertIn("ButtonComponent", (app / "ui" / "src" / "app" / "b" / "b.module.ts").read_text(encoding="utf-8"))
 
     def test_stop_at_the_first_gate(self):
         run = self.start()

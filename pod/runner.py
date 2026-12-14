@@ -1,6 +1,11 @@
 """Drive runs in background threads, and the actions a person takes from the UI."""
 import getpass
+import os
+import re
 import secrets
+import shutil
+import sqlite3
+import stat
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -9,7 +14,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from . import apply, graph, indexer, shell, store
-from .agents import verify
+from .agents import llm, verify
 
 _active: dict[str, threading.Thread] = {}
 _controls: dict[str, shell.Control] = {}
@@ -32,15 +37,57 @@ def state_of(run_id: str) -> dict:
     return state
 
 
-def drive(run_id: str, value) -> None:
+def thread_of(run_id: str) -> str:
+    """A repeated step runs in its own checkpoint thread; decisions must go to the same one."""
+    return (store.read_json(store.RUNS / run_id / "state.json") or {}).get("thread") or run_id
+
+
+def _redo_input(compiled, run_id: str, key: str) -> tuple[dict, str]:
+    config = {"configurable": {"thread_id": thread_of(run_id)}}
+    values = dict(compiled.get_state(config).values or {})
+    if not values.get("repo"):
+        raise Refused("This run has not got far enough to repeat a step.")
+    values.update(stop=False, goto=None)
+    if key.startswith("skip:upgrade-"):
+        values.update(goto="library", hops=[], legacy_peers=True, queue=[], queue_built=False)
+    elif key.startswith("upgrade-"):
+        values.update(goto="upgrade", hops=[int(key.split("-")[1])], legacy_peers=False, queue=[], queue_built=False)
+    elif key == "library":
+        # After an earlier step runs again, the components are worked out afresh: the old list was already used up.
+        values.update(goto="library", queue=[], queue_built=False)
+    elif key.startswith("migrate-"):
+        if ((state_of(run_id)["steps"].get("library") or {}).get("status")) != "committed":
+            raise Refused("The UI library is not installed in this app, so components cannot be migrated yet. "
+                          "Run the step 'Add the UI library' again first.")
+        component = next((c for c in (state_of(run_id).get("components") or []) if c["key"] == key), None)
+        if not component:
+            raise Refused("This step cannot be repeated.")
+        values.update(goto="migrate", queue=[component["path"]], queue_built=True, auto_approve=False)
+    else:
+        raise Refused("This step cannot be repeated.")
+    thread = f"{run_id}:{secrets.token_hex(2)}"
+    store.update_state(run_id, thread=thread)
+    return values, thread
+
+
+def drive(run_id: str, value, redo: str | None = None, allow_ai: bool | None = None) -> None:
     store.RUNS.mkdir(parents=True, exist_ok=True)
     control = _controls[run_id] = shell.Control()
     control.live = store.RUNS / run_id / "live.log"
+    control.run_id = run_id
+    control.ai_used = (store.read_json(store.RUNS / run_id / "state.json", {}) or {}).get("aiUsage")
     shell.CURRENT.set(control)
     control.say("--- the pod started working on this run")
     try:
         with SqliteSaver.from_conn_string(str(store.RUNS / "checkpoints.sqlite")) as saver:
-            graph.build(saver).invoke(value, {"configurable": {"thread_id": run_id}, "recursion_limit": 60})
+            compiled = graph.build(saver)
+            if redo:
+                value, thread = _redo_input(compiled, run_id, redo)
+                if allow_ai is not None:
+                    value["allow_ai"] = allow_ai  # switched on from the page, for this and every later step
+            else:
+                thread = thread_of(run_id)
+            compiled.invoke(value, {"configurable": {"thread_id": thread}, "recursion_limit": 60})
     except shell.Cancelled:
         shell.CURRENT.set(None)  # clean up without being stopped again
         try:
@@ -82,8 +129,14 @@ def create(source: str, branch=None, app_dir=None, audit=True, allow_ai=False, l
         raise Refused(f"Folder not found: {source}")
     if not indexer.latest():
         raise Refused("Index the UI library first.")
+    if allow_ai:  # better to say so now than to fail in the middle of the run
+        ready, why = llm.available()
+        if ready:
+            ready, why = llm.check_sign_in()
+        if not ready:
+            raise Refused(f"The AI agent cannot be used: {why} Untick 'Allow the AI agent' to run without it.")
     run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
-    store.update_state(run_id, status="running", source=source, version=2)
+    store.update_state(run_id, status="running", source=source, version=2, flow=2, allowAi=bool(allow_ai))
     store.audit(run_id, "run_started", by=getpass.getuser(), source=source, branch=branch, allowAi=allow_ai)
     return run_id, {"run_id": run_id, "source": source, "branch": branch or None, "app_dir": app_dir or None,
                     "audit": bool(audit), "allow_ai": bool(allow_ai), "library_package": library_package or ""}
@@ -95,12 +148,125 @@ def start(**options) -> str:
     return run_id
 
 
-def decide(run_id: str, approved: bool, selection=None, note=None) -> None:
+def decide(run_id: str, approved: bool, selection=None, note=None, approve_all=False) -> None:
     if state_of(run_id).get("status") != "waiting":
         raise Refused("This run is not waiting for a decision.")
-    answer = {"approved": bool(approved), "selection": selection, "note": note, "by": getpass.getuser()}
+    answer = {"approved": bool(approved), "selection": selection, "note": note, "by": getpass.getuser(),
+              "all": bool(approved and approve_all)}
     store.update_state(run_id, status="running")
     _spawn(run_id, drive, run_id, Command(resume=answer))
+
+
+def redo(run_id: str, key: str, allow_ai: bool | None = None) -> None:
+    """Run a skipped, rejected or rolled-back step again, for example after pressing Skip by mistake.
+    allow_ai=True turns the AI agent on for the run first, for someone who forgot to tick it at the start."""
+    state = state_of(run_id)
+    if allow_ai:
+        ready, why = llm.available()
+        if ready:
+            ready, why = llm.check_sign_in()
+        if not ready:
+            raise Refused(f"The AI agent cannot be turned on: {why}")
+    step = state["steps"].get(key)
+    if state.get("flow") != 2:
+        raise Refused("This run was made by an older version of the pod, which migrated whole element types. "
+                      "It cannot be continued. Start a New migration; it migrates one component at a time.")
+    if state["status"] not in ("completed", "stopped", "failed", "interrupted"):
+        raise Refused("Wait until the run has stopped working, then run the step again.")
+    if not step or step["status"] not in ("skipped", "rejected", "rolled_back", "reverted"):
+        raise Refused("Only a step that was skipped, rejected or rolled back can be run again.")
+    if key.startswith("migrate-") and (state["steps"].get("library") or {}).get("status") != "committed":
+        raise Refused("The UI library is not installed in this app, so components cannot be migrated yet. "
+                      "Run the step 'Add the UI library' again first.")
+    store.update_state(run_id, status="running", error=None, gate=None, **({"allowAi": True} if allow_ai else {}))
+    store.audit(run_id, "step_repeated", step=key, by=getpass.getuser())
+    if allow_ai:
+        store.audit(run_id, "ai_turned_on", by=getpass.getuser())
+    _spawn(run_id, drive, run_id, None, key, True if allow_ai else None)
+
+
+FINISHED = ("completed", "stopped", "failed", "interrupted")
+
+
+def _remove_tree(folder: Path) -> None:
+    def writable(function, path, _):  # git marks its object files read-only, which Windows refuses to delete
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+
+    if folder.exists():
+        shutil.rmtree(folder, onexc=writable)  # links and junctions are removed, never followed
+
+
+def delete(run_id: str) -> None:
+    """Forget a run: its records, screenshots, patch, private copy and checkpoints. Your app folder is not touched."""
+    if not re.fullmatch(r"[\w-]+", run_id or ""):  # never a path
+        raise Refused("Unknown run")
+    state_of(run_id)  # unknown ids stop here, so only a real run's folders are ever removed
+    with _lock:
+        if busy(run_id):
+            raise Refused("This run is still working. Stop it first, then delete it.")
+        try:
+            _remove_tree(store.WORK / run_id)
+            _remove_tree(store.RUNS / run_id)
+        except OSError as error:
+            raise Refused(f"Could not delete every file of this run (is one open in another program?): {str(error)[-200:]}")
+        _active.pop(run_id, None)
+        database = store.RUNS / "checkpoints.sqlite"
+        if database.exists():
+            connection = sqlite3.connect(database, timeout=10)
+            try:
+                with connection:
+                    for table in ("checkpoints", "writes"):
+                        try:  # a repeated step has its own thread, named <run>:<suffix>
+                            connection.execute(f"DELETE FROM {table} WHERE thread_id = ? OR thread_id LIKE ?",
+                                               (run_id, f"{run_id}:%"))
+                        except sqlite3.OperationalError:
+                            pass  # nothing has been checkpointed yet
+            finally:
+                connection.close()
+
+
+def delete_many(run_ids: list) -> tuple[int, list[str]]:
+    """Delete the runs a person selected. One that cannot be deleted does not stop the others."""
+    deleted, problems = 0, []
+    for run_id in dict.fromkeys(str(x) for x in run_ids):
+        try:
+            delete(run_id)
+            deleted += 1
+        except Refused as error:
+            problems.append(f"{run_id}: {error}")
+    return deleted, problems
+
+
+def check_folder(run_id: str) -> None:
+    """The 'Check my folder' button: install and build in your own folder, after a fix of your own or a failed first check."""
+    state = state_of(run_id)
+    if not state.get("local") or not any(s.get("status") == "committed" for s in state.get("steps", {}).values()):
+        raise Refused("The pod has not changed anything in your folder, so there is nothing to check.")
+    if state["status"] in ("running", "waiting"):
+        raise Refused("Wait until the run has stopped working, then check your folder.")
+
+    def work():
+        control = _controls[run_id] = shell.Control()
+        control.live = store.RUNS / run_id / "live.log"
+        control.run_id = run_id
+        shell.CURRENT.set(control)
+        try:
+            apply.check_folder(run_id)
+        except (shell.Cancelled, shell.Skipped):
+            pass
+        except Exception as error:
+            store.audit(run_id, "folder_check_failed", error=str(error)[-500:])
+        finally:
+            _controls.pop(run_id, None)
+            store.update_state(run_id, checking=False)
+
+    store.update_state(run_id, checking=True)
+    try:
+        _spawn(run_id, work)
+    except Refused:
+        store.update_state(run_id, checking=False)
+        raise
 
 
 def resume(run_id: str) -> None:
@@ -128,6 +294,25 @@ def unpause(run_id: str) -> None:
     _control(run_id).unpause()
     store.update_state(run_id, paused=False)
     store.audit(run_id, "continued", by=getpass.getuser())
+
+
+def skip(run_id: str) -> None:
+    """Drop the step that is running (it is undone) and go on with the next one.
+    A failed Angular upgrade can be skipped too: the library is then installed on the current Angular."""
+    state = state_of(run_id)
+    current = state.get("current") or ""
+    if not busy(run_id) and state.get("status") == "failed" and current.startswith("upgrade-") and state.get("flow") == 2:
+        store.update_state(run_id, status="running", error=None,
+                           step=(current, {**state["steps"].get(current, {}), "status": "skipped",
+                                           "summary": "failed, and skipped by you"}))
+        store.audit(run_id, "failed_step_skipped", step=current, by=getpass.getuser())
+        _spawn(run_id, drive, run_id, None, f"skip:{current}")
+        return
+    control = _control(run_id)
+    if not current.startswith(("upgrade", "library", "migrate")):
+        raise Refused("Only upgrade, library and migration steps can be skipped. Use Stop now for this one.")
+    control.skip()
+    store.audit(run_id, "skip_requested", step=current, by=getpass.getuser())
 
 
 def stop(run_id: str) -> None:

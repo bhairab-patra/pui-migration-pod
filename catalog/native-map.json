@@ -2,68 +2,362 @@
   "_comment": "Native or third-party element -> candidate library selectors, first one present in the catalog wins. Nothing is invented: if no candidate exists in the catalog the element is flagged unmatched. Human review required.",
   "reviewed": false,
   "map": {
-    "button": ["pui-lib-button", "pui-lib-icon-button"],
-    "a:button": ["pui-lib-button"],
-    "input:button": ["pui-lib-button"],
-    "input:submit": ["pui-lib-button"],
-    "input:reset": ["pui-lib-button"],
-    "mat-button": ["pui-lib-button"],
-    "p-button": ["pui-lib-button"],
-    "input:text": ["pui-lib-input", "pui-lib-text-input", "pui-lib-textbox"],
-    "input:email": ["pui-lib-input", "pui-lib-text-input", "pui-lib-textbox"],
-    "input:password": ["pui-lib-input", "pui-lib-text-input", "pui-lib-textbox"],
-    "input:number": ["pui-lib-input", "pui-lib-text-input", "pui-lib-textbox"],
-    "input:tel": ["pui-lib-input", "pui-lib-text-input", "pui-lib-textbox"],
-    "input:url": ["pui-lib-input", "pui-lib-text-input", "pui-lib-textbox"],
-    "input:search": ["pui-lib-search", "pui-lib-input"],
-    "input:checkbox": ["pui-lib-checkbox"],
-    "input:radio": ["pui-lib-radio-group", "pui-lib-radio"],
-    "input:date": ["pui-lib-datepicker", "pui-lib-date-picker"],
-    "input:file": ["pui-lib-dropzone"],
-    "mat-checkbox": ["pui-lib-checkbox"],
-    "p-checkbox": ["pui-lib-checkbox"],
-    "mat-datepicker": ["pui-lib-datepicker", "pui-lib-date-picker"],
-    "select": ["pui-lib-select", "pui-lib-dropdown"],
-    "mat-select": ["pui-lib-select", "pui-lib-dropdown"],
-    "p-select": ["pui-lib-select", "pui-lib-dropdown"],
-    "p-dropdown": ["pui-lib-select", "pui-lib-dropdown"],
-    "ng-select": ["pui-lib-select", "pui-lib-dropdown"],
-    "textarea": ["pui-lib-textarea"],
-    "label": ["pui-lib-label"],
-    "table": ["pui-lib-table", "pui-lib-data-table"],
-    "mat-table": ["pui-lib-table", "pui-lib-data-table"],
-    "p-table": ["pui-lib-table", "pui-lib-data-table"],
-    "dialog": ["pui-lib-modal"],
-    "p-dialog": ["pui-lib-modal"],
-    "class:modal": ["pui-lib-modal"],
-    "class:dialog": ["pui-lib-modal"],
-    "class:select": ["pui-lib-select"],
-    "header": ["pui-lib-header", "pui-lib-app-shell"],
-    "nav": ["pui-lib-sidebar", "pui-lib-app-shell"],
-    "aside": ["pui-lib-sidebar", "pui-lib-side-panel"],
-    "class:sidebar": ["pui-lib-sidebar"],
-    "mat-card": ["pui-lib-card"],
-    "p-card": ["pui-lib-card"],
-    "class:card": ["pui-lib-card"],
-    "class:badge": ["pui-lib-badge"],
-    "class:chip": ["pui-lib-tag"],
-    "mat-chip": ["pui-lib-tag"],
-    "p-tag": ["pui-lib-tag"],
-    "mat-spinner": ["pui-lib-spinner"],
-    "mat-progress-spinner": ["pui-lib-spinner"],
-    "class:spinner": ["pui-lib-spinner"],
-    "class:loader": ["pui-lib-spinner"],
-    "mat-tab-group": ["pui-lib-tabs"],
-    "class:tabs": ["pui-lib-tabs"],
-    "class:toast": ["pui-lib-toast-container"],
-    "class:breadcrumb": ["pui-lib-breadcrumb"],
-    "mat-paginator": ["pui-lib-simple-pagination", "pui-lib-pagination"],
-    "class:pagination": ["pui-lib-simple-pagination", "pui-lib-pagination"],
-    "class:dropdown": ["pui-lib-menu"],
-    "mat-menu": ["pui-lib-menu"],
-    "class:tooltip": ["pui-lib-tooltip"],
-    "mat-accordion": ["pui-lib-accordion"],
-    "class:accordion": ["pui-lib-accordion"],
-    "mat-icon": ["pui-lib-icon"]
+    "button": [
+      "pui-lib-button",
+      "pui-lib-icon-button"
+    ],
+    "a:button": [
+      "pui-lib-button"
+    ],
+    "input:button": [
+      "pui-lib-button"
+    ],
+    "input:submit": [
+      "pui-lib-button"
+    ],
+    "input:reset": [
+      "pui-lib-button"
+    ],
+    "mat-button": [
+      "pui-lib-button"
+    ],
+    "p-button": [
+      "pui-lib-button"
+    ],
+    "input:text": [
+      "pui-lib-input",
+      "pui-lib-text-input",
+      "pui-lib-textbox"
+    ],
+    "input:email": [
+      "pui-lib-input",
+      "pui-lib-text-input",
+      "pui-lib-textbox"
+    ],
+    "input:password": [
+      "pui-lib-input",
+      "pui-lib-text-input",
+      "pui-lib-textbox"
+    ],
+    "input:number": [
+      "pui-lib-input",
+      "pui-lib-text-input",
+      "pui-lib-textbox"
+    ],
+    "input:tel": [
+      "pui-lib-input",
+      "pui-lib-text-input",
+      "pui-lib-textbox"
+    ],
+    "input:url": [
+      "pui-lib-input",
+      "pui-lib-text-input",
+      "pui-lib-textbox"
+    ],
+    "input:search": [
+      "pui-lib-search",
+      "pui-lib-input"
+    ],
+    "input:checkbox": [
+      "pui-lib-checkbox"
+    ],
+    "input:radio": [
+      "pui-lib-radio-group",
+      "pui-lib-radio"
+    ],
+    "input:date": [
+      "pui-lib-datepicker",
+      "pui-lib-date-picker"
+    ],
+    "input:file": [
+      "pui-lib-dropzone"
+    ],
+    "mat-checkbox": [
+      "pui-lib-checkbox"
+    ],
+    "p-checkbox": [
+      "pui-lib-checkbox"
+    ],
+    "mat-datepicker": [
+      "pui-lib-datepicker",
+      "pui-lib-date-picker"
+    ],
+    "select": [
+      "pui-lib-select",
+      "pui-lib-dropdown"
+    ],
+    "mat-select": [
+      "pui-lib-select",
+      "pui-lib-dropdown"
+    ],
+    "p-select": [
+      "pui-lib-select",
+      "pui-lib-dropdown"
+    ],
+    "p-dropdown": [
+      "pui-lib-select",
+      "pui-lib-dropdown"
+    ],
+    "ng-select": [
+      "pui-lib-select",
+      "pui-lib-dropdown"
+    ],
+    "textarea": [
+      "pui-lib-textarea"
+    ],
+    "label": [
+      "pui-lib-label"
+    ],
+    "table": [
+      "pui-lib-table",
+      "pui-lib-data-table"
+    ],
+    "mat-table": [
+      "pui-lib-table",
+      "pui-lib-data-table"
+    ],
+    "p-table": [
+      "pui-lib-table",
+      "pui-lib-data-table"
+    ],
+    "dialog": [
+      "pui-lib-modal"
+    ],
+    "p-dialog": [
+      "pui-lib-modal"
+    ],
+    "class:modal": [
+      "pui-lib-modal"
+    ],
+    "class:dialog": [
+      "pui-lib-modal"
+    ],
+    "class:select": [
+      "pui-lib-select"
+    ],
+    "header": [
+      "pui-lib-header",
+      "pui-lib-app-shell"
+    ],
+    "nav": [
+      "pui-lib-sidebar",
+      "pui-lib-app-shell"
+    ],
+    "aside": [
+      "pui-lib-sidebar",
+      "pui-lib-side-panel"
+    ],
+    "class:sidebar": [
+      "pui-lib-sidebar"
+    ],
+    "mat-card": [
+      "pui-lib-card"
+    ],
+    "p-card": [
+      "pui-lib-card"
+    ],
+    "class:card": [
+      "pui-lib-card"
+    ],
+    "class:badge": [
+      "pui-lib-badge"
+    ],
+    "class:chip": [
+      "pui-lib-tag"
+    ],
+    "mat-chip": [
+      "pui-lib-tag"
+    ],
+    "p-tag": [
+      "pui-lib-tag"
+    ],
+    "mat-spinner": [
+      "pui-lib-spinner"
+    ],
+    "mat-progress-spinner": [
+      "pui-lib-spinner"
+    ],
+    "class:spinner": [
+      "pui-lib-spinner"
+    ],
+    "class:loader": [
+      "pui-lib-spinner"
+    ],
+    "mat-tab-group": [
+      "pui-lib-tabs"
+    ],
+    "class:tabs": [
+      "pui-lib-tabs"
+    ],
+    "class:toast": [
+      "pui-lib-toast-container"
+    ],
+    "class:breadcrumb": [
+      "pui-lib-breadcrumb"
+    ],
+    "mat-paginator": [
+      "pui-lib-simple-pagination",
+      "pui-lib-pagination"
+    ],
+    "class:pagination": [
+      "pui-lib-simple-pagination",
+      "pui-lib-pagination"
+    ],
+    "class:dropdown": [
+      "pui-lib-menu"
+    ],
+    "mat-menu": [
+      "pui-lib-menu"
+    ],
+    "class:tooltip": [
+      "pui-lib-tooltip"
+    ],
+    "mat-accordion": [
+      "pui-lib-accordion"
+    ],
+    "class:accordion": [
+      "pui-lib-accordion"
+    ],
+    "mat-icon": [
+      "pui-lib-icon"
+    ],
+    "switch": [
+      "pui-lib-switch"
+    ],
+    "mat-slide-toggle": [
+      "pui-lib-switch"
+    ],
+    "p-toggleswitch": [
+      "pui-lib-switch"
+    ],
+    "p-inputswitch": [
+      "pui-lib-switch"
+    ],
+    "mat-radio-group": [
+      "pui-lib-radio-group"
+    ],
+    "p-radiobutton": [
+      "pui-lib-radio-group"
+    ],
+    "mat-autocomplete": [
+      "pui-lib-combobox"
+    ],
+    "p-autocomplete": [
+      "pui-lib-combobox"
+    ],
+    "mat-dialog": [
+      "pui-lib-modal"
+    ],
+    "ngb-modal": [
+      "pui-lib-modal"
+    ],
+    "matTooltip": [
+      "pui-lib-tooltip"
+    ],
+    "mat-list": [
+      "pui-lib-list"
+    ],
+    "mat-nav-list": [
+      "pui-lib-list"
+    ],
+    "mat-selection-list": [
+      "pui-lib-list"
+    ],
+    "class:list-group": [
+      "pui-lib-list"
+    ],
+    "mat-toolbar": [
+      "pui-lib-header"
+    ],
+    "mat-sidenav": [
+      "pui-lib-sidebar"
+    ],
+    "mat-drawer": [
+      "pui-lib-sidebar"
+    ],
+    "mat-expansion-panel": [
+      "pui-lib-accordion"
+    ],
+    "ngb-accordion": [
+      "pui-lib-accordion"
+    ],
+    "p-accordion": [
+      "pui-lib-accordion"
+    ],
+    "mat-progress-bar": [
+      "pui-lib-upload-progress"
+    ],
+    "mat-tab-nav-panel": [
+      "pui-lib-tabs"
+    ],
+    "mat-button-toggle-group": [
+      "pui-lib-tabs"
+    ],
+    "p-tabs": [
+      "pui-lib-tabs"
+    ],
+    "p-tabview": [
+      "pui-lib-tabs"
+    ],
+    "nz-tabset": [
+      "pui-lib-tabs"
+    ],
+    "p-progressspinner": [
+      "pui-lib-spinner"
+    ],
+    "nz-spin": [
+      "pui-lib-spinner"
+    ],
+    "p-toast": [
+      "pui-lib-toast-container"
+    ],
+    "service:snackbar": [
+      "pui-lib-toast-container"
+    ],
+    "p-paginator": [
+      "pui-lib-pagination"
+    ],
+    "ngb-pagination": [
+      "pui-lib-pagination"
+    ],
+    "nz-pagination": [
+      "pui-lib-pagination"
+    ],
+    "p-inputtext": [
+      "pui-lib-input"
+    ],
+    "p-datepicker": [
+      "pui-lib-datepicker"
+    ],
+    "p-calendar": [
+      "pui-lib-datepicker"
+    ],
+    "nz-date-picker": [
+      "pui-lib-datepicker"
+    ],
+    "p-multiselect": [
+      "pui-lib-multiselect"
+    ],
+    "nz-select": [
+      "pui-lib-select"
+    ],
+    "nz-table": [
+      "pui-lib-table"
+    ],
+    "ag-grid-angular": [
+      "pui-lib-data-table"
+    ],
+    "nz-modal": [
+      "pui-lib-modal"
+    ],
+    "p-breadcrumb": [
+      "pui-lib-breadcrumb"
+    ],
+    "p-menu": [
+      "pui-lib-menu"
+    ],
+    "input:datetime-local": [
+      "pui-lib-datepicker"
+    ]
   }
 }

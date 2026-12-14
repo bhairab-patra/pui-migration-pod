@@ -1,18 +1,34 @@
 <header>
   <h1>Platform UI Pod</h1>
   @if (env()?.catalog; as c) { <span class="muted">{{ c.library }} {{ c.version }} · {{ c.components }} components</span> }
-  <span class="pill" [title]="env()?.ai.detail">AI agent: {{ env()?.ai.available ? 'ready' : 'off' }}</span>
+  <span class="pill" [class.passed]="env()?.ai.available" [class.failed]="!env()?.ai.available && env()?.ai.detail" [title]="env()?.ai.detail">AI agent: {{ env()?.ai.available ? 'ready' : 'not ready' }}</span>
   <pui-lib-button (buttonClick)="creating.set(true)">New migration</pui-lib-button>
 </header>
 
+@if (env() && !env()?.ai.available && env()?.ai.detail) {
+  <p class="banner">The AI agent is not ready: {{ env()?.ai.detail }} The migration still works without it, but the app shell and anything the codemod cannot convert will be left for you.</p>
+}
+
 <div class="layout">
   <nav aria-label="Runs">
+    @if (selectable().length) {
+      <div class="bulk">
+        <pui-lib-checkbox label="Select all" [checked]="picked().length === selectable().length" [indeterminate]="picked().length > 0 && picked().length < selectable().length" (checkedChange)="pickAll($event)"></pui-lib-checkbox>
+        <pui-lib-button variant="secondary" [disabled]="!picked().length" (buttonClick)="confirmDelete.set(picked())">Delete selected ({{ picked().length }})</pui-lib-button>
+      </div>
+    }
     @for (r of runs(); track r.runId) {
       <button type="button" class="run" [class.on]="!creating() && data()?.state.runId === r.runId" (click)="open(r.runId)">
         <span class="pill" [class]="'pill ' + r.status">{{ r.status }}</span><br>
         {{ r.source.split('\\').join('/').split('/').pop() }}<br>
         <span class="muted">{{ r.runId }}</span>
       </button>
+      @if (r.status !== 'running') {
+        <div class="cleanup">
+          <pui-lib-checkbox label="Select" [checked]="picked().includes(r.runId)" (checkedChange)="pick(r.runId, $event)"></pui-lib-checkbox>
+          <button type="button" class="link" [attr.aria-label]="'Delete run ' + r.runId" (click)="confirmDelete.set([r.runId])">Delete</button>
+        </div>
+      }
     } @empty { <p class="muted">No runs yet.</p> }
   </nav>
 
@@ -54,10 +70,15 @@
 
           @if (g.kind === 'confirm_stack' && d.profile; as p) {
             <p><strong>{{ p.framework }} {{ p.installedVersion || p.declaredVersion }}</strong> in folder <code>{{ p.appDir }}</code></p>
+            @if (p.agent) { <p class="muted">The <strong>{{ p.agent }}</strong> will handle this app.</p> }
           }
 
           @if (g.kind === 'plan') {
             @if (g.note) { <p><strong>{{ g.note }}</strong></p> }
+            @if (g.steps?.length) {
+              <p><strong>What will happen, in this order:</strong></p>
+              <ol>@for (s of g.steps; track $index) { <li>{{ s }}</li> }</ol>
+            }
             @if (g.hops.length) { <p>First, Angular is upgraded one version at a time to {{ g.hops.join(', then ') }}. You review each hop.</p> }
             @for (o of g.options; track o.type) {
               <div class="row"><pui-lib-checkbox [label]="o.label || o.type + ' (' + o.count + ' uses)'" [checked]="selected().includes(o.type)" (checkedChange)="toggle(o.type, $event)"></pui-lib-checkbox></div>
@@ -71,8 +92,13 @@
             } @else {
               <p><span class="pill passed">build and checks passed</span> @if (c.verification.note) { <span class="muted">{{ c.verification.note }}</span> }</p>
             }
+            @if (c.warnings?.length) {
+              <div class="warn"><strong>Security check: the new code contains {{ c.warnings.length }} thing(s) worth a look before you approve.</strong>
+                <table>@for (w of c.warnings; track $index) { <tr><td><code>{{ w.file }}</code></td><td>{{ w.what }}</td><td><code>{{ w.line }}</code></td></tr> }</table>
+              </div>
+            }
             @if (c.details.replaced) {
-              <p><strong>{{ c.details.replaced.length }}</strong> elements replaced, <strong>{{ c.details.skipped.length }}</strong> left unchanged.</p>
+              <p><strong>{{ c.details.converted ?? c.details.replaced.length }}</strong> elements replaced, <strong>{{ c.details.skipped.length }}</strong> left unchanged.</p>
               <details><summary>Left unchanged, and why</summary>
                 <table>@for (s of c.details.skipped; track $index) { <tr><td><code>{{ s.file }}:{{ s.line }}</code></td><td>{{ s.reason }}</td></tr> }</table>
               </details>
@@ -101,7 +127,10 @@
 
           <div class="row">
             @if (g.kind !== 'plan' || g.canMigrate) {
-              <pui-lib-button [loading]="sending()" [disabled]="g.kind === 'plan' && !selected().length" (buttonClick)="decide(true)">{{ g.kind === 'review' ? 'Approve and commit' : 'Approve and continue' }}</pui-lib-button>
+              <pui-lib-button [loading]="sending()" (buttonClick)="decide(true)">{{ g.kind === 'review' ? 'Approve and apply to my folder' : 'Approve and continue' }}</pui-lib-button>
+            }
+            @if (g.kind === 'review' && g.step?.startsWith('migrate-')) {
+              <pui-lib-button variant="secondary" [disabled]="sending()" (buttonClick)="decide(true, true)">Approve this and all remaining components</pui-lib-button>
             }
             <pui-lib-button variant="secondary" [disabled]="sending()" (buttonClick)="decide(false)">{{ g.kind === 'review' ? 'Reject this change' : g.kind === 'plan' && !g.canMigrate ? 'Finish' : 'Stop here' }}</pui-lib-button>
           </div>
@@ -110,16 +139,27 @@
 
       <section class="card">
         <h2>Progress <span class="pill" [class]="'pill ' + d.state.status">{{ d.state.status }}</span></h2>
+        @if (progress(); as p) {
+          <div class="bar" role="progressbar" [attr.aria-valuenow]="p.done" aria-valuemin="0" [attr.aria-valuemax]="p.total" [attr.aria-label]="p.done + ' of ' + p.total + ' steps done'"><span [style.width.%]="p.percent"></span></div>
+          <p class="muted">{{ p.done }} of {{ p.total }} steps done@if (d.state.aiUsage; as u) { · AI agent: {{ u.calls }} calls, {{ u.billed | number }} tokens used, {{ u.cached | number }} read from cache at a tenth of the price }</p>
+        }
         <table>
-          @for (s of steps(); track s[0]) {
-            <tr>
-              <th>{{ title(s[0]) }}</th>
-              <td><span class="pill" [class]="'pill ' + s[1].status">{{ s[1].status }}</span></td>
-              <td>{{ s[1].summary }}</td>
-              <td>@if (s[1].status === 'committed' && (d.state.status === 'completed' || d.state.status === 'stopped')) { <pui-lib-button variant="tertiary-outline" (buttonClick)="act('rollback', { step: s[0] })">Roll back</pui-lib-button> }</td>
+          @for (r of rows(); track r.key) {
+            <tr [class.child]="r.level === 1">
+              <th [style.padding-left.px]="r.level ? 28 : 0">{{ r.title }}</th>
+              <td><span class="pill" [class]="'pill ' + r.status">{{ r.status }}</span></td>
+              <td>{{ r.summary }}</td>
+              <td>
+                @if (r.status === 'committed' && (d.state.status === 'completed' || d.state.status === 'stopped')) { <pui-lib-button variant="tertiary-outline" (buttonClick)="act('rollback', { step: r.key })">Roll back</pui-lib-button> }
+                @if (d.state.flow === 2 && ['skipped', 'rejected', 'rolled_back', 'reverted'].includes(r.status) && ['completed', 'stopped', 'failed', 'interrupted'].includes(d.state.status)) { <pui-lib-button variant="tertiary-outline" (buttonClick)="act('redo', { step: r.key })">Run again</pui-lib-button> }
+                @if (d.state.flow === 2 && !d.state.allowAi && env()?.ai?.available && r.status === 'skipped' && needsAi(r.summary) && ['completed', 'stopped', 'failed', 'interrupted'].includes(d.state.status)) { <pui-lib-button (buttonClick)="act('redo', { step: r.key, allowAi: true })">Turn on the AI agent and run again</pui-lib-button> }
+              </td>
             </tr>
           }
         </table>
+        @if (d.state.flow !== 2) {
+          <p class="error">This run was made by an older version of the pod and cannot go on. Click <strong>New migration</strong>: it now migrates one component at a time, under "Add the UI library".</p>
+        }
         @if (d.state.status === 'running') {
           <p class="muted">{{ d.state.paused ? 'Paused. It stops before the next command; a command that is already running finishes first.' : 'Working… this page updates by itself.' }}</p>
           <div class="row">
@@ -128,20 +168,47 @@
             } @else {
               <pui-lib-button variant="secondary" (buttonClick)="act('pause')">Pause</pui-lib-button>
             }
+            @if (skippable()) {
+              <pui-lib-button variant="secondary" (buttonClick)="act('skip')">Skip this step</pui-lib-button>
+            }
             <pui-lib-button variant="tertiary-outline" (buttonClick)="act('stop')">Stop now</pui-lib-button>
           </div>
-          <p class="muted">Stop ends the running command at once and undoes the step that was running. Steps you approved stay.</p>
+          <p class="muted">Skip drops the step that is running and goes on with the next one (skipping an Angular upgrade installs the library on your current Angular; skipping the library ends the run, since nothing can follow). Stop ends everything for now; you can continue later. Both undo the unfinished step. Steps you approved stay.</p>
         }
         @if (d.state.error) { <p class="error">{{ d.state.error }}</p> }
         @if (d.state.status === 'failed' || d.state.status === 'interrupted') {
-          <div class="row"><pui-lib-button (buttonClick)="act('resume')">{{ d.state.status === 'interrupted' ? 'Continue from this step' : 'Retry from this step' }}</pui-lib-button></div>
+          <div class="row">
+            <pui-lib-button (buttonClick)="act('resume')">{{ d.state.status === 'interrupted' ? 'Continue from this step' : 'Retry from this step' }}</pui-lib-button>
+            @if (failedUpgrade()) { <pui-lib-button variant="secondary" (buttonClick)="act('skip')">Skip this upgrade and go on</pui-lib-button> }
+          </div>
+          @if (d.state.status === 'failed' && !failedUpgrade()) {
+            <p class="muted">This step cannot be skipped: every later step needs it. Read the error above, fix the cause, then retry.</p>
+          }
         }
-        @if (d.state.local; as l) {
+        @if (!changed() && (d.state.status === 'completed' || d.state.status === 'stopped')) {
+          <p><strong>Nothing was changed in your folder.</strong></p>
+        }
+        @if (changed() && d.state.local; as l) {
           <div class="row">
             <div>
               <p><strong>Your folder was updated:</strong> {{ l.written }} files written, {{ l.removed }} removed in {{ l.folder }}</p>
               @if (l.written || l.removed) {
-                <p>Next, in that folder run <code>npm install</code> inside <code>{{ l.appDir }}</code> to refresh node_modules, then start your app.</p>
+                <p class="muted">Folder: <code>{{ l.appDir }}</code></p>
+              }
+              @if (l.check; as c) {
+                @if (c.ok) {
+                  <p><strong>Checked in your folder:</strong> packages installed and the app builds. You can start it now.</p>
+                } @else {
+                  <p class="error"><strong>Your folder does not build yet.</strong> The pod installed the packages and ran the build; this is what it said:</p>
+                  <pre class="log">{{ c.error }}</pre>
+                }
+              } @else if (d.state.status === 'completed' || d.state.status === 'stopped') {
+                <p class="muted">Your folder has not been checked yet.</p>
+              }
+              @if (d.state.checking) {
+                <p class="muted">Checking your folder: installing packages and building. This takes a few minutes; the live output below shows each step.</p>
+              } @else if (d.state.status === 'completed' || d.state.status === 'stopped' || d.state.status === 'failed') {
+                <pui-lib-button variant="secondary" (buttonClick)="act('check')">Check my folder again</pui-lib-button>
               }
               @if (l.conflicts.length) {
                 <p class="error">Not written, because you changed them after the run began: {{ l.conflicts.join(', ') }}. Use the patch below for these.</p>
@@ -178,9 +245,36 @@
         </section>
       }
 
+      @if (d.state.coverage; as cov) {
+        <section class="card">
+          <h2>Migration status by file <span class="pill passed">{{ cov.percent }}% on the library</span></h2>
+          <div class="bar" role="progressbar" [attr.aria-valuenow]="cov.percent" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="cov.percent + ' percent of elements on the library'"><span [style.width.%]="cov.percent"></span></div>
+          <p class="muted">{{ cov.done }} of {{ cov.total }} elements are library components, {{ cov.total - cov.done }} are not yet. Counted from the code after every approved step.</p>
+          <table>
+            <tr><th>File</th><th class="tight">Status</th><th class="tight">Migrated</th><th class="todo">Still to do</th></tr>
+            @for (f of files(); track f.file) {
+              <tr>
+                <td><code>{{ f.file }}</code></td>
+                <td><span class="pill" [class]="'pill ' + f.tone">{{ f.label }}</span></td>
+                <td class="tight">{{ f.done }} of {{ f.done + f.pending }}</td>
+                <td>
+                  @if (f.items.length) {
+                    <details>
+                      <summary>{{ f.pending }} left</summary>
+                      <ul class="left">@for (i of f.items; track i.element) { <li>{{ i.count }} × <strong>{{ i.element }}</strong> → {{ i.replacement }}<br><span class="muted">line {{ i.lines.join(', ') }} · {{ i.reason || 'not migrated yet' }}</span></li> }</ul>
+                    </details>
+                  }
+                </td>
+              </tr>
+            }
+          </table>
+          <p class="muted">Run the same app again to finish what is left: migrated elements are never redone, and an unchanged file the AI agent already reviewed is not sent to it again. New or edited files are picked up.</p>
+        </section>
+      }
+
       @if (d.manifest; as m) {
         <section class="card">
-          <h2>Component inventory</h2>
+          <h2>Component inventory <span class="muted">(as found at the start)</span></h2>
           <p>{{ m.totals.elements }} elements in {{ m.filesScanned }} templates, {{ m.totals.unmatched }} with no library match.</p>
           @for (i of m.items; track i.element) {
             <details>
@@ -200,3 +294,10 @@
     }
   </main>
 </div>
+
+<pui-lib-confirm-dialog tone="danger" confirmLabel="Yes, delete" cancelLabel="Keep"
+  [open]="confirmDelete().length > 0"
+  [title]="'Delete ' + confirmDelete().length + (confirmDelete().length === 1 ? ' run?' : ' runs?')"
+  message="The run history, screenshots, patch and roll back are removed for good."
+  description="Your app folders and the changes already made in them stay as they are."
+  (confirmed)="deleteRuns()" (cancelled)="confirmDelete.set([])" (closed)="confirmDelete.set([])"></pui-lib-confirm-dialog>

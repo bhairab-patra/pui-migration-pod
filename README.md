@@ -1,6 +1,6 @@
 # Platform UI Pod
 
-Moves an Angular app to the platform UI library, one approved and verified step at a time.
+Moves an Angular, React or plain HTML app to the platform UI library, one approved and verified step at a time.
 Everything is done in the browser.
 
 ## Start
@@ -26,7 +26,7 @@ The browser opens at http://127.0.0.1:8765. Keep the window open; Ctrl+C stops i
 5. If Angular is too old, it upgrades one major version at a time. Approve each.
 6. **Add the UI library**: review and approve.
 7. For each element type: review the code changes, the left-over list and screenshots, then
-   **Approve and commit** or **Reject**.
+   **Approve and apply to my folder** or **Reject**.
 8. When the run finishes, every approved change is already in your folder. Run `npm install` there
    to refresh `node_modules`. You can also download the patch. Any step can be rolled back, which also
    takes it out of your folder.
@@ -53,9 +53,31 @@ overwritten; it is listed. For a git URL there is no folder of yours, so use the
 | Element | How |
 |---|---|
 | Buttons with text, text inputs, textareas | Rule-based codemod |
-| Whatever the codemod leaves (icon buttons, custom dropdowns, ...) | AI agent, if enabled; otherwise listed with the reason |
-| Cards, tables, dialogs, header, sidebar, toasts | Listed in the inventory only |
-| React and plain HTML apps | Analysis only |
+| Everything else with a library equivalent: what the codemod leaves, plain HTML, Angular Material, Bootstrap, PrimeNG and ng-zorro elements, `MatSnackBar` | AI agent, one request per component; without it, listed with the reason |
+| What the library cannot draw (for example custom table cells) | Kept, with the reason; the controls inside are still converted |
+
+Parts of a component (table cells, options, form field wrappers) are counted with their parent. The mapping is in
+`catalog/native-map.json`.
+
+**Status.** The page lists every file as done, partly done, not done, in progress or kept, with the percentage of elements
+on the library. It is counted from the code after each approved step.
+
+**Running the same app again** only does what is left. A library element is never converted twice. A file the AI agent
+reviewed and that has not changed is not sent to it again (`ledger/`); new or edited files are picked up. To have kept
+elements tried again without editing the file, delete that app's file in `ledger/`.
+
+## One agent per technology
+
+| App | Library setup | Layout first | Then | Proof |
+|---|---|---|---|---|
+| Angular | upgrade to 20 (skippable), `npm i`, styles in angular.json | `pui-lib-app-shell` | codemod + AI, per component | `ng build`, screenshots |
+| React (Vite or CRA) | `npm i`, import in the entry file | `<pui-lib-header>` / `<pui-lib-sidebar>` beside the content | AI, per file | the app's build, screenshots |
+| Plain HTML | `npm i`, elements copied to `vendor/platform-ui/`, tags in each page | same as React | AI, per page | screenshots and console errors |
+
+React and HTML use the library's web components. They draw in a shadow DOM, so the pod never wraps your
+content inside one (that silently breaks events and styles). Converting React or HTML files needs the AI
+agent; without it the library is installed and set up, and the rest is listed. Screenshots cannot prove
+that clicks still work: try the pages yourself before approving.
 
 ## AI agent (optional)
 

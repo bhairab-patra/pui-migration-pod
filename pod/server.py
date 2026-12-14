@@ -42,6 +42,9 @@ def _run(run_id: str):
 def _environment():
     catalog = indexer.latest()
     ai, detail = llm.available()
+    if ai:
+        ai, problem = llm.check_sign_in()
+        detail = detail if ai else problem
     return {"catalog": catalog and {"library": catalog["library"], "version": catalog["version"],
                                     "components": len(catalog["components"]), "source": catalog["source"]},
             "ai": {"available": ai, "detail": detail}, "libraryPackage": setup.default_package()}
@@ -112,20 +115,32 @@ class Handler(BaseHTTPRequestHandler):
                 source=body.get("source"), branch=body.get("branch"), app_dir=body.get("appDir"),
                 audit=body.get("audit", True), allow_ai=body.get("allowAi", False),
                 library_package=body.get("libraryPackage", ""))}
-        match = re.fullmatch(r"/api/runs/([\w-]+)/(decision|resume|rollback|pause|continue|stop)", path)
+        if path == "/api/delete-runs":
+            deleted, problems = runner.delete_many(body.get("runIds") or [])
+            return {"message": f"Deleted {deleted} run(s). Your app folders were not touched."
+                               + (f" Not deleted: {'; '.join(problems)}" if problems else "")}
+        match = re.fullmatch(r"/api/runs/([\w-]+)/(decision|resume|rollback|redo|pause|continue|skip|stop|check|delete)", path)
         if not match:
             raise runner.Refused("Unknown action")
         run_id, action = match.groups()
         if action == "decision":
-            runner.decide(run_id, body.get("approved"), body.get("selection"), body.get("note"))
+            runner.decide(run_id, body.get("approved"), body.get("selection"), body.get("note"), body.get("all", False))
         elif action == "resume":
             runner.resume(run_id)
         elif action == "rollback":
             runner.rollback(run_id, body.get("step", ""))
         elif action == "pause":
             runner.pause(run_id)
+        elif action == "redo":
+            runner.redo(run_id, body.get("step", ""), bool(body.get("allowAi")))
         elif action == "continue":
             runner.unpause(run_id)
+        elif action == "skip":
+            runner.skip(run_id)
+        elif action == "delete":
+            runner.delete(run_id)
+        elif action == "check":
+            runner.check_folder(run_id)
         else:
             runner.stop(run_id)
         return {}

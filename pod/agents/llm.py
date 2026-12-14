@@ -7,9 +7,13 @@ Every change they make goes through the same build check and human approval as t
 import importlib.util
 import json
 import os
+import re
+import time
 from pathlib import Path
 
 from pydantic import BaseModel
+
+from .. import guard, shell, store
 
 
 
@@ -36,9 +40,16 @@ class FileEdit(BaseModel):
     content: str
 
 
+class Kept(BaseModel):
+    file: str = ""
+    element: str
+    reason: str
+
+
 class Edits(BaseModel):
     files: list[FileEdit]
     notes: list[str]
+    kept: list[Kept] = []
 
 
 def available() -> tuple[bool, str]:
@@ -62,50 +73,166 @@ def available() -> tuple[bool, str]:
     return False, "no Claude API credentials (run `ant auth login` or set ANTHROPIC_API_KEY)"
 
 
-def _ask(task: str, app: Path, paths: list[str], catalog: dict) -> Edits:
+def _ask(task: str, app: Path, paths: list[str], catalog: dict, focus: list[str] | None = None,
+         effort: str = "medium", max_tokens: int = 16000, system: str | None = None, schema: type[BaseModel] = Edits):
+    try:
+        try:
+            return _ask_once(task, app, paths, catalog, focus, effort, max_tokens, system, schema)
+        except RuntimeError as error:
+            if "no usable answer (end_turn)" not in str(error):
+                raise
+            shell.say("AI agent: the answer could not be read, asking once more")
+            return _ask_once(task, app, paths, catalog, focus, effort, max_tokens, system, schema)
+    except Exception as error:
+        text = str(error)
+        if getattr(error, "status_code", None) in (401, 403) or "security token" in text or "ExpiredToken" in text:
+            hint = ("Your AWS sign-in is invalid or has expired (temporary AWS keys last a few hours). Sign in again, for example "
+                    "`aws sso login`, or refresh the keys in ~/.aws/credentials, then press Run again." if provider() == "bedrock"
+                    else "The Claude API key or sign-in was rejected. Check ANTHROPIC_API_KEY or run `ant auth login`.")
+            raise RuntimeError(f"The AI agent could not sign in. {hint}") from error
+        raise
+
+
+def _compact(catalog: dict, focus: list[str] | None) -> list[dict]:
+    """Only the library components that matter for this task, with short input lists: far fewer tokens than the whole
+    catalog. An input shows its type only when the type is not obvious (objects and unions)."""
+    words = [f.lower() for f in focus or []]
+    out = []
+    for c in catalog["components"]:
+        haystack = " ".join([c["name"], c["selector"], *c.get("replaces", [])]).lower()
+        if words and not any(w in haystack for w in words):
+            continue
+        inputs = [i["name"] if i["type"] in ("unknown", "string", "boolean", "number") else f"{i['name']}:{i['type']}"
+                  for i in c["inputs"]]
+        out.append({"name": c["name"], "selector": c["selector"], "inputs": inputs, "outputs": c["outputs"]})
+    return out
+
+
+def _shapes(catalog: dict, components: list[dict], focus: list[str] | None) -> str:
+    """The types named by these components' inputs (table columns, actions...), and the toast service when asked for."""
+    types = catalog.get("types") or {}
+    if not focus or not types:
+        return ""
+    wanted, todo = {}, " ".join(str(c["inputs"]) for c in components)
+    services = catalog.get("services") or {} if any("toast" in f for f in focus) else {}
+    todo += " ToastConfig" if services else ""
+    while todo:
+        found = [n for n in re.findall(r"\b[A-Z]\w+", todo) if n in types and n not in wanted]
+        wanted.update({n: types[n] for n in found})
+        todo = " ".join(types[n] for n in found)
+    text = "\n".join(wanted.values())
+    text += "".join(f"\nclass {name} {{ {'; '.join(methods)} }}" for name, methods in services.items())
+    return f"<types>{text}</types>" if text else ""
+
+
+def _budget_left() -> int:
+    limit = int(os.environ.get("POD_AI_TOKEN_BUDGET", "800000"))
+    control = shell.CURRENT.get()
+    used = (getattr(control, "ai_used", None) or {}).get("billed", 0)
+    return limit - used
+
+
+def _record_usage(usage) -> None:
+    """Add one answer's token counts to the run: shown on the page, and counted against the run's budget."""
+    control = shell.CURRENT.get()
+    if not usage or not control or not getattr(control, "run_id", None):
+        return
+    got = {k: int(getattr(usage, k, 0) or 0) for k in
+           ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
+    total = getattr(control, "ai_used", None) or {"calls": 0, "input": 0, "output": 0, "cached": 0, "billed": 0}
+    total["calls"] += 1
+    total["input"] += got["input_tokens"] + got["cache_creation_input_tokens"]
+    total["output"] += got["output_tokens"]
+    total["cached"] += got["cache_read_input_tokens"]
+    total["billed"] += got["input_tokens"] + got["cache_creation_input_tokens"] + got["output_tokens"]
+    control.ai_used = total
+    store.update_state(control.run_id, aiUsage=total)
+
+
+def ask_json(task: str, app: Path, paths: list[str], catalog: dict, schema: type[BaseModel], system: str):
+    """A read-only question about the code, answered in the given shape."""
+    return _ask(task, app, paths, catalog, max_tokens=16000, system=system, schema=schema)
+
+
+def ask_edits(task: str, app: Path, paths: list[str], catalog: dict, focus: list[str] | None, system: str) -> Edits:
+    return _ask(task, app, paths, catalog, focus=focus, effort="high", max_tokens=32000, system=system)
+
+
+def _ask_once(task: str, app: Path, paths: list[str], catalog: dict, focus, effort: str, max_tokens: int,
+              system: str | None = None, schema: type[BaseModel] = Edits):
     import anthropic
 
-    contents = {p: (app / p).read_text(encoding="utf-8") for p in paths}
-    components = [{k: c[k] for k in ("name", "selector", "inputs", "outputs")} for c in catalog["components"]]
-    prompt = (f"<catalog library=\"{catalog['library']}\">{json.dumps(components)}</catalog>\n"
-              + "".join(f"<file path=\"{p}\">\n{c}\n</file>\n" for p, c in contents.items())
-              + f"\n{task}\nReturn the full new content of every file you change, and nothing for unchanged files.")
-    options = {"model": model(), "max_tokens": 64000, "system": SYSTEM,
-               "thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}}
+    if _budget_left() <= 0:
+        raise RuntimeError("The AI agent has used this run's token budget (POD_AI_TOKEN_BUDGET). Nothing more is sent. "
+                           "Raise the budget in .env, or finish the rest by hand.")
+    safe = [p for p in paths if not guard.sensitive_path(p)]  # never send .env, keys or other secret files
+    contents, hidden = {}, 0
+    for p in safe:
+        text, count = guard.redact((app / p).read_text(encoding="utf-8"))  # secrets in code never leave this machine
+        contents[p], hidden = text, hidden + count
+    if hidden:
+        shell.say(f"AI agent: {hidden} secret-looking values were hidden before the code was sent")
+    components = _compact(catalog, focus)
+    system_and_catalog = (f"<catalog library=\"{catalog['library']}\">{json.dumps(components, separators=(',', ':'))}</catalog>"
+                          + _shapes(catalog, components, focus))
+    body = ("".join(f"<file path=\"{p}\">\n{c}\n</file>\n" for p, c in contents.items())
+            + f"\n{task}" + ("\nReturn the full new content of every file you change, and nothing for unchanged files."
+                             if schema is Edits else ""))
+    options = {"model": model(), "max_tokens": max_tokens, "system": system or SYSTEM,
+               "thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
+    cache = os.environ.get("POD_AI_CACHE", "1") != "0"
+    # The catalog is the same on every call of a run, so it is cached: later calls pay a tenth for it.
+    head = {"type": "text", "text": system_and_catalog, **({"cache_control": {"type": "ephemeral"}} if cache else {})}
     if provider() == "bedrock":
         # Ask for JSON and validate it here, so this works on any Bedrock model.
-        prompt += f"\nReply with only a JSON object matching this schema:\n{json.dumps(Edits.model_json_schema())}"
+        tail = {"type": "text", "text": body + f"\nReply with only a JSON object matching this schema:\n{json.dumps(schema.model_json_schema())}"}
         client = anthropic.AnthropicBedrock(aws_region=os.environ["AWS_REGION"])
-        with client.messages.stream(messages=[{"role": "user", "content": prompt}], **options) as stream:
+        with client.messages.stream(messages=[{"role": "user", "content": [head, tail]}], **options) as stream:
             response = stream.get_final_message()
-        parsed = _parse("".join(b.text for b in response.content if b.type == "text"))
+        parsed = _parse("".join(b.text for b in response.content if b.type == "text"), schema)
     else:
         with anthropic.Anthropic().beta.messages.stream(
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default", output_format=Edits,
-            messages=[{"role": "user", "content": prompt}], **options,
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default", output_format=schema,
+            messages=[{"role": "user", "content": [head, {"type": "text", "text": body}]}], **options,
         ) as stream:
             response = stream.get_final_message()
         parsed = response.parsed_output
+    _record_usage(getattr(response, "usage", None))
     if response.stop_reason in ("refusal", "max_tokens") or parsed is None:
         raise RuntimeError(f"AI agent returned no usable answer ({response.stop_reason})")
     return parsed
 
 
-def _parse(text: str) -> Edits | None:
+def _parse(text: str, schema: type[BaseModel] = Edits):
     try:
-        return Edits.model_validate_json(text[text.index("{"):text.rindex("}") + 1])
+        return schema.model_validate_json(text[text.index("{"):text.rindex("}") + 1])
     except ValueError:
         return None
 
 
 def _apply(app: Path, paths: list[str], edits: Edits) -> list[str]:
-    # Only the files that were sent may be written back.
-    changed = []
+    """Only files that were sent may be written back, and never an answer that brings in risky code."""
+    changed, refused = [], []
     for edit in edits.files:
-        if edit.path in paths:
-            (app / edit.path).write_text(edit.content, encoding="utf-8", newline="")
-            changed.append(edit.path)
+        if edit.path not in paths or guard.sensitive_path(edit.path):
+            continue
+        target = app / edit.path
+        if "hidden by the pod" in edit.content:  # the answer carries a placeholder: writing it would destroy the real value
+            refused.append(f"{edit.path}: not kept, the file contains secrets the pod hid from the AI agent; change it by hand")
+            continue
+        if guard.forbidden_additions(target.read_text(encoding="utf-8"), edit.content):
+            refused.append(f"{edit.path}: not kept, it adds {', '.join(guard.forbidden_additions(target.read_text(encoding='utf-8'), edit.content))}")
+            continue
+        target.write_text(edit.content, encoding="utf-8", newline="")
+        changed.append(edit.path)
+    edits.notes += refused
+    for line in refused:
+        shell.say("AI agent: " + line)
     return changed
+
+
+def apply(app: Path, paths: list[str], edits: Edits) -> list[str]:
+    return _apply(app, paths, edits)
 
 
 def _with_component(app: Path, template: str) -> list[str]:
@@ -113,24 +240,127 @@ def _with_component(app: Path, template: str) -> list[str]:
     return [template, component] if (app / component).exists() else [template]
 
 
-def convert(app: Path, element: str, skipped: list[dict], catalog: dict) -> list[str]:
-    notes = []
-    by_file: dict[str, list[dict]] = {}
-    for item in skipped:
-        by_file.setdefault(item["file"], []).append(item)
-    for template, items in list(by_file.items())[:20]:
-        paths = _with_component(app, template)
-        wanted = "; ".join(f"line {i['line']} ({i['reason']})" for i in items)
-        edits = _ask(f"Migrate these <{element}> elements in {template} to library components: {wanted}.",
-                     app, paths, catalog)
-        _apply(app, paths, edits)
-        notes += [f"{template}: {n}" for n in edits.notes]
-    return notes
+def _files_in(error: str, candidates: list[str]) -> list[str]:
+    """The changed files the error actually names, with each one's template or component: a fraction of all changes."""
+    named = [p for p in candidates if p in error.replace("\\", "/") or Path(p).name in error]
+    wanted = set(named)
+    for p in named:
+        for pair in (p.removesuffix(".ts") + ".html", p.removesuffix(".html") + ".ts"):
+            if pair in candidates:
+                wanted.add(pair)
+    return sorted(wanted)
 
 
-def repair(app: Path, changed: list[str], error: str, catalog: dict) -> list[str]:
-    paths = [p for p in changed if (app / p).is_file() and p.endswith((".html", ".ts"))][:30]
+def repair(app: Path, changed: list[str], error: str, catalog: dict, system: str | None = None) -> list[str]:
+    candidates = [p for p in changed if (app / p).is_file() and not p.startswith("vendor/")
+                  and p.endswith((".html", ".ts", ".tsx", ".jsx", ".js", ".css") if system else (".html", ".ts"))]
+    paths = (_files_in(error, candidates) or candidates)[:12]  # only what the error points at, when it points anywhere
+    error = error if len(error) <= 8000 else error[:6000] + "\n...\n" + error[-2000:]
     edits = _ask(f"The build or runtime check failed after migration. Fix it.\n<error>\n{error}\n</error>",
-                 app, paths, catalog)
+                 app, paths, catalog, focus=None, effort="medium", max_tokens=24000, system=system)
     _apply(app, paths, edits)
     return edits.notes
+
+
+COMPONENT_RULES = """Migrate EVERY element listed below to the platform UI library. Rules:
+- Import each library component (and ToastService) you use from the library, add components to the component's imports
+  array, and remove imports that are no longer used, so the app still compiles. A template may be inside the TypeScript.
+- Keep behaviour identical: events, two-way bindings, forms and validation, disabled and loading states, links, loops,
+  conditions and accessible names. Remove only styles that no longer apply.
+- Buttons with only an icon: pui-lib-icon-button. Buttons with their own class or directive: still convert, and keep what
+  the class did with an input of the library component.
+- Tables: pui-lib-table for rows that are only shown; pui-lib-data-table or pui-lib-expandable-table when rows need actions
+  or selection; pui-lib-editable-table when rows are edited in place with plain fields. Use the column types (badge, link
+  with onLinkClick) and actions from <types>. If a cell needs something the library table cannot draw, KEEP the table and
+  still replace the buttons, inputs, toggles, selects and tags inside its cells with library components.
+- Material wrappers (mat-form-field, mat-label, mat-error) go away with the field they wrap; keep label, hint and error text.
+- Material services (MatSnackBar) and dialogs: use ToastService with one pui-lib-toast-container, or pui-lib-modal, only
+  when every caller sent here keeps working.
+- For every listed element you do not convert, add one entry to `kept` with the file, the element name exactly as listed
+  and a short reason. Never invent an input, output or type."""
+
+
+def migrate_component(app: Path, paths: list[str], items: list[dict], catalog: dict) -> Edits:
+    """Everything that is left in one component, in a single request."""
+    wanted: dict[tuple, list[int]] = {}
+    for i in items:
+        wanted.setdefault((i["file"], i["element"], i["replacement"]), []).append(i["line"])
+    listing = "\n".join(f"- {file}: {element} -> {replacement}, lines {', '.join(map(str, lines))}"
+                        for (file, element, replacement), lines in wanted.items())
+    focus = sorted({w for i in items for w in _focus(i["element"], i["replacement"])})
+    edits = _ask(f"{COMPONENT_RULES}\n\nElements:\n{listing}", app, paths, catalog, focus=focus, effort="medium",
+                 max_tokens=32000)
+    _apply(app, paths, edits)
+    return edits
+
+
+def _focus(element: str, replacement: str) -> list[str]:
+    """Words that pick the catalog entries worth sending for this element."""
+    words = re.findall(r"[A-Z][a-z]+", replacement.removeprefix("Pui").removesuffix("Component"))
+    word = "-".join(words).lower() or replacement.lower()
+    extra = {"mat-table": ["table"], "table": ["table"], "button": ["button", "icon"], "switch": ["switch"],
+             "service:snackbar": ["toast"], "mat-dialog": ["modal", "dialog"]}
+    return [word, *extra.get(element, [])]
+
+
+SHELL_RULES = """Migrate this application's shell (the main layout around every page) to the library's app shell
+`PuiAppShellComponent` (selector pui-lib-app-shell, import it from the library). Rules:
+- The shell component's template becomes <pui-lib-app-shell ...> with the existing <router-outlet> projected inside it.
+  If the template has no <router-outlet> (a single page app), project ALL of the page content (sections, footer) inside
+  <pui-lib-app-shell> unchanged; only the old header and menu are replaced. In-page anchor links (#about) stay working.
+  Keep every other thing the shell template contains (for example a footer) after the router-outlet, inside the shell.
+- Header: map the title to [headerAppTitle], the signed-in user to [headerUserName] / [headerUserEmail] using the SAME
+  observable or signal the old header used (async pipe or signal call, exactly as before), and the profile menu actions
+  (for example Sign out) to [headerMenuItems] ([{ label, action, danger }]) with (headerMenuAction) calling the SAME method or
+  service call the old header used. Nothing the old header did may be lost: sign-out, profile, links, badges.
+- Menu kind "sidebar": map each old menu entry to [sidebarGroups] ([{ id, items: [{ id, label, iconName, route }] }]),
+  keep the active item in step with the router exactly as the old sidebar did, and perform the SAME navigation on
+  (sidebarItemSelect) as the old click handler did (router.navigate or navigateByUrl to the item's route). A menu with one
+  entry is fine: the library hides the sidebar by itself.
+- Menu kind "menu" (no sidebar, one menu in the header): pass [showSidebar]="false" and give the links to [headerNavLinks]
+  ([{ label, href, active }]); keep navigation working (routerLink behaviour) and the active link highlighted.
+- Kind "header": only the header is replaced; [showSidebar]="false".
+- In the TypeScript: import PuiAppShellComponent from the library, put it in the component's imports array, add the data
+  and handler members the template now uses, and REMOVE from imports every component the template no longer uses
+  (the old header, sidebar, layout wrapper) so the build has no unused-import warning. Do not delete the old component files.
+- Every symbol you use in a template must exist in the component class and every class you use must be imported:
+  the application must still compile and behave the same. If a part cannot be mapped exactly, keep that part working
+  with plain markup inside the shell and say why in notes. Use only inputs and outputs listed in the catalog."""
+
+
+def migrate_shell(app: Path, info: dict, catalog: dict) -> list[str]:
+    """Rewrite the shell (and the header / menu parts it holds) onto the library's app shell."""
+    paths = [p for p in info["files"] if (app / p).is_file()]
+    kinds = {"sidebar": "sidebar (side menu and header)", "menu": "menu (a single menu in the header, no sidebar)",
+             "header": "header", "plain": "plain"}
+    task = (f"{SHELL_RULES}\n\nThis application's shell is the component {info['shell']['className']} "
+            f"(<{info['shell']['selector']}>). Its menu kind is: {kinds.get(info['kind'], info['kind'])}. "
+            f"Header component: {(info.get('header') or {}).get('selector')}; menu component: {(info.get('sidebar') or {}).get('selector')}.")
+    edits = _ask(task, app, paths, catalog, focus=["shell", "header", "sidebar", "menu", "nav"], effort="high", max_tokens=32000)
+    _apply(app, paths, edits)
+    return edits.notes
+
+
+def check_sign_in() -> tuple[bool, str]:
+    """Does the AI agent's sign-in actually work? Free for Bedrock (an identity check); the Claude API is trusted."""
+    if provider() != "bedrock":
+        return True, ""
+    cached = _SIGNIN.get("result")
+    if cached and time.time() - cached[0] < 60:
+        return cached[1]
+    try:
+        import boto3
+        from botocore.config import Config
+        boto3.client("sts", region_name=os.environ.get("AWS_REGION"),
+                     config=Config(connect_timeout=5, read_timeout=5, retries={"max_attempts": 1})).get_caller_identity()
+        result = (True, "")
+    except Exception as error:
+        text = str(error)
+        expired = any(w in text for w in ("ExpiredToken", "InvalidClientTokenId", "security token", "SignatureDoesNotMatch", "expired"))
+        result = (False, "Your AWS sign-in is invalid or expired. Sign in again (for example `aws sso login`) or refresh the keys, "
+                         "then reload this page." if expired else f"Could not reach AWS to check the sign-in: {text[:160]}")
+    _SIGNIN["result"] = (time.time(), result)
+    return result
+
+
+_SIGNIN: dict = {}

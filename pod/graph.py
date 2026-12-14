@@ -2,15 +2,17 @@
 
 It never edits code itself. Each node asks an agent to work, records the result, and moves on.
 """
+import re
 import shutil
+from collections import Counter
 from pathlib import Path
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from . import apply, indexer, shell, store
-from .agents import dependency, discovery, inventory, llm, setup, verify
+from . import apply, coverage, guard, indexer, shell, store
+from .agents import dependency, discovery, inventory, llm, setup, verify, web
 
 # Element types the codemod can migrate on its own, in the order they run.
 CODEMOD = ["button", "input", "textarea"]
@@ -29,11 +31,17 @@ class RunState(TypedDict, total=False):
     repo: str
     profile: dict
     hops: list[int]
+    legacy_peers: bool  # an Angular upgrade was skipped or rejected
     switch_hops: list[int]  # upgrades done inside the library switch
-    queue: list[str]
+    types: list[str]  # element types chosen at the plan screen
+    queue: list[str]  # components still to migrate
+    queue_built: bool
+    plan_done: bool  # the plan was approved: the components (and the app shell) are worked out after the library step
+    auto_approve: bool  # the person pressed 'approve this and all remaining'
     baseline: dict
     stop: bool
     skip: bool
+    goto: str  # start a repeat run at this step instead of at the beginning
 
 
 def _dir(state) -> Path:
@@ -42,6 +50,27 @@ def _dir(state) -> Path:
 
 def _app(state) -> Path:
     return Path(state["repo"]) / state["profile"]["appDir"]
+
+
+def _technology(state) -> dict:
+    """What the checks need to know for an app that is not Angular (the default)."""
+    framework = state["profile"]["framework"]
+    return {"framework": framework} if web.is_web(framework) else {}
+
+
+def _count(state) -> None:
+    """Read from the code what is migrated by now, for the page. Never the reason a step fails."""
+    try:
+        store.update_state(state["run_id"], coverage=coverage.snapshot(_app(state), state["source"]))
+    except Exception as error:
+        shell.say(f"Could not count the migrated elements: {str(error)[-200:]}")
+
+
+def _learn(state, step: dict) -> None:
+    """Remember what the AI agent looked at and kept, so an unchanged file is not sent to it again."""
+    details = step["details"]
+    if details.get("reviewed"):
+        coverage.remember(state["source"], _app(state), details["reviewed"], details.get("kept") or [], indexer.latest())
 
 
 def _record(state, name: str, status: str, **extra):
@@ -98,6 +127,8 @@ def _clone(state: RunState):
         shell.check(["git", "clone", "--quiet", "-c", "core.autocrlf=false", *branch, source, str(repo)], store.WORK)
     with (repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as f:
         f.write("\n.pod-dist/\nnode_modules/\n.angular/\n")
+    with (repo / ".git" / "info" / "attributes").open("a", encoding="utf-8") as f:
+        f.write(f"\n{web.ELEMENTS_DIR}/** -diff\n")  # the library's own files are not something to review line by line
     included = _include_uncommitted(local, repo, state.get("branch")) if (local / ".git").exists() else 0
     # The patch starts here, so it holds only the migration and applies on top of your own edits.
     commit = shell.git(repo, "rev-parse", "HEAD")
@@ -130,7 +161,9 @@ def _include_uncommitted(local: Path, repo: Path, branch: str | None) -> int:
 def _discovery(state: RunState):
     profile = discovery.run(state["run_id"], Path(state["repo"]), state.get("app_dir"))
     if not profile["supported"]:
-        raise RuntimeError(f"Unsupported framework: {profile['framework']}")
+        raise RuntimeError(f"Unsupported framework: {profile['framework']}. The pod migrates Angular, React and plain HTML apps.")
+    profile["agent"] = web.AGENTS[profile["framework"]]
+    store.write_json(_dir(state) / "app-profile.json", profile)
     version = profile["installedVersion"] or profile["declaredVersion"] or ""
     return {"profile": profile}, "passed", f"{profile['framework']} {version} in {profile['appDir']}"
 
@@ -146,7 +179,21 @@ def _analyse(state: RunState):
     manifest = inventory.run(state["run_id"], Path(state["repo"]), state["profile"], catalog)
     totals = manifest["totals"]
     vulnerable = len(report["audit"].get("findings", []))
-    return {}, "passed", f"{totals['elements']} elements to migrate; compatible: {report['compatible']}; {vulnerable} vulnerable packages"
+    summary = f"{totals['elements']} elements to migrate; compatible: {report['compatible']}; {vulnerable} vulnerable packages"
+    framework = state["profile"]["framework"]
+    if web.is_web(framework):
+        use_ai = bool(state.get("allow_ai"))
+        work = lambda: web.analyse(_app(state), framework, catalog, use_ai)
+        analysis = coverage.cached(state["source"], _app(state), "@analysis", web.source_files(_app(state), framework), work) \
+            if use_ai else work()
+        store.write_json(_dir(state) / "web-analysis.json", analysis)
+        found = sum(i["count"] for f in analysis["files"] for i in f["items"])
+        layout = ", ".join(analysis["shellFiles"]) or "no header or menu yet"
+        summary = (f"{web.AGENTS[framework]} ({analysis['by']}): {found} elements in {len(analysis['files'])} files; "
+                   f"layout: {layout}; {vulnerable} vulnerable packages")
+        store.update_state(state["run_id"], analysis=analysis)
+    _count(state)
+    return {}, "passed", summary
 
 
 def _plan(state: RunState):
@@ -157,10 +204,15 @@ def _plan(state: RunState):
     framework = state["profile"]["framework"]
     hops = setup.upgrade_hops(state["profile"], indexer.latest())
     note = None
-    if framework != "angular":
-        note = "Automatic migration supports Angular. This run ends after analysis."
+    if web.is_web(framework):
+        options = []
+        note = (f"This is a {'React' if framework == 'react' else 'plain HTML'} app, so there is no Angular upgrade. The library's "
+                "web components are used. The header and side menu sit beside your content, never around it, so events keep working.")
+        if not (state.get("allow_ai") and llm.available()[0]):
+            note += " The AI agent is off, so only the library is installed and set up: converting your files needs the agent."
     elif not options:
-        note = "Nothing to migrate: this app has no plain buttons, text inputs or textareas. No code will be changed."
+        note = ("This app has no plain buttons, text inputs or textareas that can be converted automatically. "
+                "The library is still installed and set up, and the app shell is still migrated first.")
     other = setup.other_library(_app(state)) if framework == "angular" else None
     if other:
         used = setup.imported_names(_app(state), other)
@@ -175,19 +227,33 @@ def _plan(state: RunState):
         if missing:
             note += f" Not in the new library, needs a person or the AI agent: {', '.join(missing)}."
     switch_hops, hops = (hops, []) if other else ([], hops)
-    answer = _gate(state, "plan", "Choose what to migrate", options=options, hops=hops,
-                   canMigrate=framework == "angular" and bool(options), note=note)
-    chosen = [t for t in CODEMOD if t in (answer.get("selection") or [o["type"] for o in options])]
-    return {"stop": not answer["approved"] or framework != "angular" or not (chosen or other), "queue": chosen, "hops": hops, "switch_hops": switch_hops}
+    steps = []
+    version = (indexer.latest() or {}).get("version", "")
+    if web.is_web(framework):
+        where = "import it in your entry file" if framework == "react" else f"copy its elements into {web.ELEMENTS_DIR} and load them in every page"
+        steps = [f"Install {setup.LIBRARY}@{version} with npm and {where}",
+                 "Add the platform UI layout: header, and the side menu if the app has one",
+                 "Convert the other files one by one to library elements"]
+    elif framework == "angular":
+        steps = [f"Install {setup.LIBRARY}@{version} with npm and set up its styles",
+                 "Migrate the app shell (header, menu, layout): the entry point comes first",
+                 "Migrate the other components one by one, template and TypeScript together"]
+    answer = _gate(state, "plan", "Choose what to migrate", options=options, hops=hops, steps=steps,
+                   canMigrate=True, note=note, agent=web.AGENTS[framework])
+    selection = answer.get("selection")  # None means: everything offered; an empty list means: none of the element types
+    chosen = [t for t in CODEMOD if t in ([o["type"] for o in options] if selection is None else selection)]
+    return {"stop": not answer["approved"], "types": chosen, "queue": [],
+            "queue_built": False, "plan_done": True, "hops": hops, "switch_hops": switch_hops}
 
 
 # ---- preparation -------------------------------------------------------------------------------
 
 def _prepare(state: RunState):
     app, log = _app(state), _dir(state) / "logs" / "install.log"
-    setup.install(app, log)
+    if (app / "package.json").exists() or state["profile"]["framework"] != "html":  # plain HTML may have no packages
+        setup.install(app, log, **({"legacy": True} if web.is_web(state["profile"]["framework"]) else {}))
     shell.discard(Path(state["repo"]))
-    baseline = verify.run(app, _dir(state), "baseline")
+    baseline = verify.run(app, _dir(state), "baseline", **_technology(state))
     if not baseline["ok"]:
         raise RuntimeError("The app does not build before any change, so nothing can be verified:\n" + baseline["buildError"])
     store.write_json(_dir(state) / "verify-baseline.json", baseline)
@@ -204,25 +270,46 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
     if not step or step.get("decided"):  # not on resume: the change is already in the working copy
         shell.discard(repo)
         store.update_state(state["run_id"], current=key, status="running")
-        _record(state, key, "running")
+        _record(state, key, "running", title=title)
         try:
             details = work() or {}
-            result = verify.run(app, run_dir, key, state["baseline"])
+            framework = state["profile"]["framework"]
+            result = verify.run(app, run_dir, key, state["baseline"], **_technology(state))
             attempts = 3 if state.get("allow_ai") and llm.available()[0] else 0
+            last_error = None
             for attempt in range(1, attempts + 1):  # each fix can uncover the next compile error
                 if result["ok"]:
                     break
+                error_now = result["buildError"] or "\n".join(result["newConsoleErrors"])
+                if error_now == last_error:  # the last fix changed nothing that matters: stop paying for the same answer
+                    shell.say("AI agent: the same error is still there, so it stops trying")
+                    break
+                last_error = error_now
                 shell.checkpoint()
                 store.audit(state["run_id"], "ai_repair", step=key, attempt=attempt)
                 changed = shell.git(repo, "diff", "--name-only", "--relative=" + state["profile"]["appDir"].strip(".")).split()
                 templates = [c.removesuffix(".ts") + ".html" for c in changed if c.endswith(".ts")]
+                system = web.system_prompt(framework, state["profile"].get("installedVersion") or state["profile"].get("declaredVersion")) \
+                    if web.is_web(framework) else None
                 llm.repair(app, sorted(set(changed + templates)),
-                           result["buildError"] or "\n".join(result["newConsoleErrors"]), indexer.latest())
-                result = verify.run(app, run_dir, key, state["baseline"])
+                           result["buildError"] or "\n".join(result["newConsoleErrors"]), indexer.latest(),
+                           *([system] if system else []))
+                if system:
+                    web.check(app, changed, indexer.latest())
+                result = verify.run(app, run_dir, key, state["baseline"], **_technology(state))
+        except shell.Skipped:
+            control = shell.CURRENT.get()
+            control.skipping = False  # so the clean-up below is not skipped as well
+            shell.discard(repo)
+            _record(state, key, "skipped", title=title, summary="skipped by you; the step was undone")
+            store.audit(state["run_id"], "skipped", step=key)
+            # Nothing can follow a skipped library or upgrade step, so the run ends there.
+            return {"stop": True} if key.startswith("library") else {}
         except Exception as error:
             details, result = {}, {"ok": False, "buildError": str(error)[-3000:], "pages": [], "newConsoleErrors": [], "note": None}
         step = {"key": key, "title": title, "details": details, "verification": result,
                 "diff": shell.diff(repo)[:200_000], "decided": False}
+        step["warnings"] = guard.risky_additions(step["diff"])  # shown on the review page, never hidden
         if not result["ok"]:
             shell.discard(repo)
             step["decided"] = True
@@ -233,10 +320,10 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
         if key.startswith(("upgrade", "library")):
             # Nothing can follow without this step, so stop here and let the person retry it.
             step_file.unlink()
-            _record(state, key, "failed", summary=reason[-1500:])
+            _record(state, key, "failed", title=title, summary=reason[-1500:])
             hint = "" if state.get("allow_ai") else " The AI agent can fix such errors: start a new run with it allowed."
             raise RuntimeError(f"{title} failed and was rolled back.{hint}")
-        _record(state, key, "rolled_back", summary=reason[-1500:])
+        _record(state, key, "rolled_back", title=title, summary=reason[-1500:])
         store.audit(state["run_id"], "rolled_back", step=key)
         answer = _gate(state, "failed", f"{title} failed the check and was rolled back. Continue with the next step?", step=key)
         return {"stop": not answer["approved"]}
@@ -244,27 +331,50 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
     if not step["diff"]:
         step["decided"] = True
         store.write_json(step_file, step)
-        _record(state, key, "skipped", summary="nothing could be changed automatically; see the skipped list")
+        _learn(state, step)
+        if key == "library":  # an earlier approval already put it in: nothing left to add, and nothing missing
+            _record(state, key, "committed", title=title, summary="the library is already in place")
+        else:
+            _record(state, key, "skipped", title=title, summary="nothing could be changed automatically; see the skipped list")
         return {}
 
-    answer = _gate(state, "review", f"Review: {title}", step=key)
+    if state.get("auto_approve") and key.startswith("migrate-") and key != SHELL_KEY:
+        answer = {"approved": True, "by": "approve-all"}
+        store.audit(state["run_id"], "auto_approved", step=key)
+    else:
+        answer = _gate(state, "review", f"Review: {title}", step=key)
     if answer["approved"]:
         commit = shell.commit(repo, message)
-        _record(state, key, "committed", summary=_summary(step), commit=commit)
+        _record(state, key, "committed", title=title, summary=_summary(step), commit=commit)
+        _learn(state, step)
+        _count(state)
+        try:  # the approved change goes into your own folder right now, not at the end of the run
+            local = apply.sync(state["run_id"])
+            if local:
+                shell.say(f"Your folder: {local['written']} files written, {local['removed']} removed"
+                          + (f", {len(local['conflicts'])} left alone because you changed them" if local["conflicts"] else ""))
+        except Exception as error:  # the step is already approved and committed; do not fail it over this
+            shell.say(f"Could not write to your folder: {str(error)[-300:]}")
     else:
         shell.discard(repo)
         if (repo / state["profile"]["appDir"] / "package.json").exists() and key.startswith(("upgrade", "library")):
-            setup.install(app, run_dir / "logs" / "install.log")
-        _record(state, key, "rejected", summary="changes discarded")
+            setup.install(app, run_dir / "logs" / "install.log",
+                          **({"legacy": True} if web.is_web(state["profile"]["framework"]) else {}))
+        _record(state, key, "rejected", title=title, summary="changes discarded")
     step["decided"] = True
     store.write_json(step_file, step)
-    return {"skip": not answer["approved"]}
+    return {"skip": not answer["approved"], **({"auto_approve": True} if answer.get("all") else {})}
 
 
 def _summary(step: dict) -> str:
     details = step["details"]
+    if "converted" in details:
+        return f"{details['converted']} converted" + (f", {details['left']} kept (see why in the inventory)" if details["left"] else "")
+    if "aiNotes" in details and not details.get("replaced"):
+        return "converted by the AI agent; check the changes"
     if "replaced" in details:
-        return f"{len(details['replaced'])} replaced, {len(details['skipped'])} left for a person"
+        replaced, skipped = details["replaced"], details["skipped"]
+        return f"{len(replaced) if isinstance(replaced, list) else replaced} replaced, {len(skipped)} left for a person"
     return "verified and committed"
 
 
@@ -276,13 +386,28 @@ def _upgrade(state: RunState):
         setup.upgrade(_app(state), target, log)
 
     update = _change(state, f"upgrade-{target}", f"Upgrade Angular to {target}", f"chore: upgrade Angular to {target}", work)
-    if update.get("skip"):
-        update["stop"] = True  # the library cannot be installed on an old Angular
+    status = (store.read_json(_dir(state) / "state.json")["steps"].get(f"upgrade-{target}") or {}).get("status")
+    if update.get("skip") or status in ("skipped", "rejected"):
+        # The person chose to keep the old Angular. Carry on: the library is installed against it and the
+        # build check says whether that works.
+        update = {k: v for k, v in update.items() if k not in ("skip", "stop")}
+        update["legacy_peers"] = True
+        shell.say(f"Angular {target} was not applied; the library will be installed on the current Angular")
     return {**update, "hops": state["hops"][1:]}
 
 
 def _library(state: RunState):
     log = _dir(state) / "logs" / "install.log"
+    framework = state["profile"]["framework"]
+    if web.is_web(framework):
+        def web_work():
+            package = state.get("library_package") or setup.default_package()
+            return web.add_library(_app(state), framework, indexer.latest()["version"], package, log)
+
+        update = _change(state, "library", "Add the platform UI library", "chore: add platform UI library", web_work)
+        if update.get("skip"):
+            update["stop"] = True
+        return update
     other = setup.other_library(_app(state))
     if not other:  # on resume after a switch, the old name is already gone from package.json
         previous = store.read_json(_dir(state) / "step-library.json") or {}
@@ -290,12 +415,19 @@ def _library(state: RunState):
 
     def work():
         package = state.get("library_package") or setup.default_package()
+        # Decided from the app itself, so a repeated or resumed step behaves like the first attempt.
+        legacy = state.get("legacy_peers", False) or setup.angular_is_older_than_library(_app(state), indexer.latest())
+        if legacy:
+            shell.say("Angular is older than the library asks for; installing with --legacy-peer-deps")
         if other:
             setup.remove_library(_app(state), other, log)
             for target in state.get("switch_hops") or []:
                 setup.upgrade(_app(state), target, _dir(state) / "logs" / "upgrade.log")
-            return setup.switch_library(_app(state), other, package, log)
-        return {"package": setup.add_library(_app(state), package, log)}
+            return setup.switch_library(_app(state), other, package, log, legacy)
+        if state.get("library_package"):  # a package someone chose on purpose is used as given
+            return {"package": setup.add_library(_app(state), package, log, legacy)}
+        return {"package": setup.add_library_from_registry_first(
+            _app(state), indexer.latest()["version"], setup.default_package(), log, legacy)}
 
     title = "Switch to the platform UI library" if other else "Add the platform UI library"
     message = f"chore: replace {other} with the platform UI library" if other else "chore: add platform UI library"
@@ -305,19 +437,206 @@ def _library(state: RunState):
     return update
 
 
-def _migrate(state: RunState):
-    element = state["queue"][0]
-    catalog = indexer.latest()
+def _angular_major(state) -> int:
+    profile = state["profile"]
+    return setup.major(profile.get("installedVersion") or profile.get("declaredVersion"))
+
+
+def _run_codemod(state, **options) -> dict:
+    return store.run_node("migrate.mjs", stdin=store.dumps({
+        "app": str(_app(state)), "types": state["types"], "library": indexer.latest()["library"],
+        "angularMajor": _angular_major(state), **options}))
+
+
+def _component_key(path: str) -> str:
+    return "migrate-" + re.sub(r"[^A-Za-z0-9]+", "_", path.removesuffix(".ts")).strip("_")
+
+
+SHELL = "@shell"  # the queue entry for the application shell; it always goes first, it is the entry point
+SHELL_KEY = "migrate-shell"
+
+
+def _shell_info(state) -> dict | None:
+    info = store.run_node("shell.mjs", stdin=store.dumps({"app": str(_app(state))}))
+    return info if info.get("found") and not info.get("migrated") else None
+
+
+# Elements that belong to the layout: the app shell step replaces them, not a component step.
+LAYOUT_ELEMENTS = {"header", "nav", "aside", "class:sidebar", "footer"}
+
+
+def _pending(state, shell_files: set[str]) -> dict[str, list[dict]]:
+    """Per component, every element that still has a library component to move to."""
+    app = _app(state)
+    codemod_types = {e for t in CODEMOD for e in ELEMENTS[t]}
+    chosen = {e for t in state.get("types") or [] for e in ELEMENTS[t]}
+    found: dict[str, list[dict]] = {}
+    for item in coverage.candidates(app, indexer.latest()):
+        if item["element"] in codemod_types and item["element"] not in chosen:
+            continue  # unticked at the plan screen
+        if item["element"] in LAYOUT_ELEMENTS and item["file"] in shell_files:
+            continue  # the app shell step takes care of it
+        found.setdefault(coverage.component_of(app, item["file"]), []).append(item)
+    return found
+
+
+def _unchanged_since_review(state) -> set[str]:
+    """Files the AI agent already converted as far as it could, and that have not changed since."""
+    return set(coverage.reviewed(state["source"], _app(state)))
+
+
+def _plan_web(state) -> list[dict]:
+    """From the analysis: the layout first, then one step per file."""
+    analysis = store.read_json(_dir(state) / "web-analysis.json") or {"files": [], "shellFiles": [], "menuKind": "none"}
+    names = {"sidebar": "header and side menu", "menu": "header and its menu"}
+    found = [{"key": SHELL_KEY, "path": SHELL, "shell": True, "replaced": 0, "left": 0,
+              "title": f"Add the platform UI layout ({names.get(analysis['menuKind'], 'header')})"}]
+    reviewed = _unchanged_since_review(state)
+    for plan in analysis["files"]:
+        path = plan["path"]
+        if path in reviewed:
+            continue
+        items = [i for i in plan["items"] if not (i["element"] in LAYOUT_ELEMENTS and path in analysis["shellFiles"])]
+        if items:
+            found.append({"key": _component_key(path), "path": path, "title": f"Migrate {path}",
+                          "replaced": sum(i["count"] for i in items), "left": 0, "items": items})
+    return found
+
+
+def _migrate_web(state: RunState, info: dict, catalog: dict) -> dict:
+    framework = state["profile"]["framework"]
+    usable, why = llm.available()
+    if not (state.get("allow_ai") and usable):
+        reason = "the AI agent is off for this run" if not state.get("allow_ai") else f"the AI agent is not ready ({why})"
+        _record(state, info["key"], "skipped", title=info["title"],
+                summary=f"not migrated: {reason}. Converting a {framework} app needs the AI agent. Turn on the AI agent and run again.")
+        return {}
+    version = state["profile"].get("installedVersion") or state["profile"].get("declaredVersion")
+    analysis = store.read_json(_dir(state) / "web-analysis.json") or {"files": [], "shellFiles": [], "menuKind": "none"}
 
     def work():
-        app = _app(state)
-        report = store.run_node("migrate.mjs", stdin=store.dumps({"app": str(app), "type": element, "library": catalog["library"]}))
-        if state.get("allow_ai") and llm.available()[0] and report["skipped"]:
-            report["aiNotes"] = llm.convert(app, element, report["skipped"], catalog)
+        if info.get("shell"):
+            title = state["profile"].get("packageName") or Path(state["source"]).name
+            return web.migrate_shell(_app(state), framework, version, analysis, catalog, title)
+        details = web.migrate_component(_app(state), framework, version, info["path"], info["items"], catalog)
+        return {**details, "reviewed": [info["path"]]}
+
+    return _change(state, info["key"], info["title"], f"feat(ui): {info['title'].lower()} to the platform UI library", work)
+
+
+def _plan_components(state) -> list[dict]:
+    """Dry run: which components have something to migrate. Nothing is changed."""
+    if web.is_web(state["profile"]["framework"]):
+        return _plan_web(state)
+    report = _run_codemod(state, dry=True) if state.get("types") else {"components": {}}
+    found = []
+    shell_info = _shell_info(state)
+    if shell_info:
+        names = {"sidebar": "header and side menu", "menu": "header and its menu", "header": "header", "plain": "layout"}
+        found.append({"key": SHELL_KEY, "path": SHELL, "shell": True, "replaced": 0, "left": 0,
+                      "title": f"Migrate the app shell ({shell_info['shell']['className']}: {names[shell_info['kind']]})"})
+    pending = _pending(state, set((shell_info or {}).get("files") or []))
+    reviewed = _unchanged_since_review(state)
+    for path in sorted(set(report["components"]) | set(pending)):
+        codemod = (report["components"].get(path) or {}).get("replaced", 0)
+        items = pending.get(path, [])
+        if not codemod and all(i["file"] in reviewed for i in items):
+            continue  # nothing new here since the last run: not sent to the AI agent again
+        found.append({"key": _component_key(path), "path": path, "title": f"Migrate {Path(path).stem} ({Path(path).parent.as_posix()})",
+                      "replaced": max(codemod, len(items)), "left": 0, "codemod": codemod})
+    return found
+
+
+def _migrate_shell(state: RunState, info: dict, catalog: dict) -> dict:
+    """The layout around every page. Different in every app, so the AI agent rewrites it; the same build and page
+    checks and the same human review as any other step decide whether it stays."""
+    usable, why = llm.available()
+    if not (state.get("allow_ai") and usable):
+        reason = ("the AI agent is off for this run" if not state.get("allow_ai") else f"the AI agent is not ready ({why})")
+        _record(state, SHELL_KEY, "skipped", title=info["title"],
+                summary=f"not migrated: {reason}. The header, user menu and navigation differ in every app, so start a new run "
+                        "with 'Allow the AI agent' ticked to migrate the shell. The rest of the migration goes on.")
+        return {}
+    shape = _shell_info(state) or {}
+
+    def work():
+        if not shape:
+            raise RuntimeError("The application shell was not found any more.")
+        notes = llm.migrate_shell(_app(state), shape, catalog)
+        html = (_app(state) / shape["shell"]["html"]).read_text(encoding="utf-8") if shape["shell"]["html"] else ""
+        code = (_app(state) / shape["shell"]["ts"]).read_text(encoding="utf-8")
+        template = html or code  # a component without a .html file keeps its template inside the TypeScript
+        lost_outlet = shape.get("outlet", True) and "<router-outlet" not in template
+        if "pui-lib-app-shell" not in template or lost_outlet or "PuiAppShellComponent" not in code:
+            raise RuntimeError("The AI agent did not produce a working app shell (the template must use pui-lib-app-shell with "
+                               "the router-outlet inside it, and its TypeScript must import PuiAppShellComponent). Nothing was kept.")
+        return {"aiNotes": notes, "replaced": [shape["shell"]["selector"]], "skipped": []}
+
+    return _change(state, SHELL_KEY, info["title"], "feat(ui): migrate the app shell to the platform UI library", work)
+
+
+def _dialog_callers(app: Path, component: str, items: list[dict]) -> list[str]:
+    """A dialog can only move to the library together with the code that opens it."""
+    if not any(i["element"] == "mat-dialog" for i in items):
+        return []
+    name = re.search(r"export class (\w+)", (app / component).read_text(encoding="utf-8"))
+    if not name:
+        return []
+    callers = []
+    for file in (app / "src").rglob("*.ts"):
+        if not file.name.endswith(".spec.ts") and re.search(rf"\.open\(\s*{name[1]}\b", file.read_text(encoding="utf-8")):
+            relative = file.relative_to(app).as_posix()
+            callers += [relative, *([relative.removesuffix(".ts") + ".html"] if file.with_suffix(".html").exists() else [])]
+    return callers
+
+
+def _migrate(state: RunState):
+    """One component per visit: its template and its TypeScript change together, are checked, then approved."""
+    if ((store.read_json(_dir(state) / "state.json") or {}).get("steps", {}).get("library") or {}).get("status") != "committed":
+        raise RuntimeError("The UI library is not installed in this app yet, so no component can use it: its imports would not resolve and the app would not build. Run the step 'Add the UI library' first.")
+    if not state.get("queue_built"):
+        components = _plan_components(state)
+        store.update_state(state["run_id"], components=components)
+        shell.say(f"{len(components)} components to migrate: " + ", ".join(c["path"] for c in components[:12]))
+        return {"queue": [c["path"] for c in components], "queue_built": True}
+    path = state["queue"][0]
+    info = next(c for c in store.read_json(_dir(state) / "state.json")["components"] if c["path"] == path)
+    catalog = indexer.latest()
+    if web.is_web(state["profile"]["framework"]):
+        return {**_migrate_web(state, info, catalog), "queue": state["queue"][1:]}
+    if path == SHELL:
+        return {**_migrate_shell(state, info, catalog), "queue": state["queue"][1:]}
+
+    app = _app(state)
+    shell_files = set((_shell_info(state) or {}).get("files") or [])
+    use_ai = bool(state.get("allow_ai")) and llm.available()[0]
+    if not use_ai and not info.get("codemod", 1):
+        wanted = Counter(i["element"] for i in _pending(state, shell_files).get(path, []))
+        _record(state, info["key"], "skipped", title=info["title"],
+                summary="not migrated: " + ", ".join(f"{n} x {e}" for e, n in wanted.items())
+                        + " can only be converted by the AI agent, which is off or not ready for this run. "
+                          "Turn on the AI agent and run again.")
+        return {"queue": state["queue"][1:]}
+
+    def work():
+        before = len(_pending(state, shell_files).get(path, []))
+        report = _run_codemod(state, only=path) if info.get("codemod", 1) else {"replaced": [], "skipped": [], "components": {}}
+        left = _pending(state, shell_files).get(path, [])
+        if left and use_ai:
+            files = sorted({i["file"] for i in left})
+            paths = sorted({path, *files} | set(_dialog_callers(app, path, left)))
+            edits = llm.migrate_component(app, paths, left, catalog)
+            report.update(aiNotes=edits.notes, reviewed=files, kept=[k.model_dump() for k in edits.kept])
+            left = _pending(state, shell_files).get(path, [])
+        why = {(k["file"], k["element"]): k["reason"] for k in report.get("kept", [])}
+        codemod_why = {(s["file"], s["line"]): s["reason"] for s in report["skipped"]}
+        report["skipped"] = [{"file": i["file"], "line": i["line"], "type": i["element"],
+                              "reason": why.get((i["file"], i["element"])) or codemod_why.get((i["file"], i["line"]))
+                              or ("kept by the AI agent" if use_ai else "needs the AI agent")} for i in left]
+        report.update(converted=max(before - len(left), 0), left=len(left))
         return report
 
-    update = _change(state, f"migrate-{element}", f"Migrate {element} elements",
-                     f"feat(ui): migrate {element} elements to the platform UI library", work)
+    update = _change(state, info["key"], info["title"], f"feat(ui): {info['title'].lower()} to the platform UI library", work)
     return {**update, "queue": state["queue"][1:]}
 
 
@@ -328,6 +647,15 @@ def _finish(state: RunState):
         patch = shell.git(Path(state["repo"]), "diff", "--binary", base, "HEAD")
         (_dir(state) / "migration.patch").write_text(patch + "\n", encoding="utf-8", newline="")
     apply.sync(run_id)
+    if state.get("repo") and state.get("profile"):
+        _count(state)
+    try:  # your folder must install and build, not only the pod's private copy
+        if any(s.get("status") == "committed" for s in store.read_json(_dir(state) / "state.json")["steps"].values()):
+            apply.check_folder(run_id)
+    except (shell.Cancelled, shell.Skipped):
+        raise
+    except Exception as error:
+        shell.say(f"Could not check your folder: {str(error)[-300:]}")
     stopped = state.get("stop")
     store.update_state(run_id, status="stopped" if stopped else "completed", current="done", gate=None)
     store.audit(run_id, "run_stopped" if stopped else "run_completed")
@@ -341,6 +669,8 @@ def _next(state: RunState) -> str:
         return "upgrade"
     if not (_dir(state) / "step-library.json").exists():
         return "library"
+    if state.get("plan_done") and not state.get("queue_built"):
+        return "migrate"  # first visit: work out which components there are (and the app shell)
     return "migrate" if state.get("queue") else "finish"
 
 
@@ -356,7 +686,7 @@ def build(checkpointer):
     graph.add_node("library", _library)
     graph.add_node("migrate", _migrate)
     graph.add_node("finish", _finish)
-    graph.add_edge(START, "clone")
+    graph.add_conditional_edges(START, lambda s: s.get("goto") or "clone", ["clone", "upgrade", "library", "migrate"])
     graph.add_edge("clone", "discovery")
     graph.add_edge("discovery", "confirm_stack")
     graph.add_conditional_edges("confirm_stack", lambda s: "finish" if s.get("stop") else "analyse", ["analyse", "finish"])

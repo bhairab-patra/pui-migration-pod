@@ -1,18 +1,22 @@
-// Deterministic codemod. stdin: {"app": dir, "type": "button"|"input"|"textarea", "library": name}
+// Deterministic codemod. stdin: {"app": dir, "types": ["button","input","textarea"], "library": name,
+//   "only": "src/app/x/x.component.ts" (one component; default all), "dry": true (change nothing)}
 // Replaces only elements whose every binding has a known equivalent; the rest are reported, never guessed.
+// A template and the TypeScript that must import its new components are always changed together or not at all.
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { parseTemplate } from '@angular/compiler';
 
-const { app, type, library } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { app, library, only = null, dry = false } = input;
+const types = input.types ?? [input.type];
+const defaultStandalone = (input.angularMajor ?? 19) >= 19;
 const SPECS = {
   button: { tag: 'pui-lib-button', component: 'ButtonComponent' },
   input: { tag: 'pui-lib-input', component: 'PuiInputComponent' },
   textarea: { tag: 'pui-lib-textarea', component: 'PuiTextareaComponent' },
 };
-const spec = SPECS[type];
-if (!spec) { console.error(`No codemod for ${type}`); process.exit(2); }
+for (const t of types) if (!SPECS[t]) { console.error(`No codemod for ${t}`); process.exit(2); }
 
 const TEXT_TYPES = new Set(['text', 'email', 'password', 'tel', 'url', 'search']);
 const COMPOSITE = /select|option|dropdown|trigger|toggle|tab\b|__tab|menu|chip|page/i;
@@ -29,8 +33,9 @@ function files(dir, out = []) {
 }
 const all = files(path.join(app, 'src'));
 
-// templateUrl -> component file
+// templateUrl -> component file; component class -> the NgModule that declares it
 const owners = new Map();
+const moduleOf = new Map();
 for (const file of all.filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))) {
   const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const visit = (node) => {
@@ -38,6 +43,11 @@ for (const file of all.filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'
       const meta = node.expression.arguments[0];
       const url = meta?.properties.find((p) => p.name?.getText() === 'templateUrl')?.initializer;
       if (url) owners.set(path.resolve(path.dirname(file), url.text), file);
+    }
+    if (ts.isDecorator(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText() === 'NgModule') {
+      const declarations = node.expression.arguments[0]?.properties.find((p) => p.name?.getText() === 'declarations')?.initializer;
+      if (declarations && ts.isArrayLiteralExpression(declarations))
+        for (const e of declarations.elements) moduleOf.set(e.getText(), file);
     }
     ts.forEachChild(node, visit);
   };
@@ -58,7 +68,7 @@ function attributes(node, source) {
   return [...seen.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
 }
 
-function plan(node, source, form, componentSource) {
+function plan(node, source, form, componentSource, type) {
   const attrs = attributes(node, source);
   const get = (n) => attrs.find((a) => a.name === n);
   const out = [], warnings = [];
@@ -117,20 +127,40 @@ function plan(node, source, form, componentSource) {
   return { attrs: out, warnings };
 }
 
-function addImport(file) {
+function className(file) {
+  const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  let name = null;
+  const visit = (node) => {
+    if (ts.isClassDeclaration(node) && node.name && ts.getDecorators?.(node)?.some((d) => d.expression.expression?.getText() === 'Component')) name = node.name.text;
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return name;
+}
+
+// Make `spec.component` importable where the template is compiled: the component itself when standalone,
+// otherwise the NgModule that declares it. Returns false (and writes nothing) when that cannot be done safely.
+function addImport(file, spec, dry, decorator = 'Component') {
   let source = fs.readFileSync(file, 'utf8');
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   let meta, lastImport;
   const visit = (node) => {
     if (ts.isImportDeclaration(node)) lastImport = node;
-    if (ts.isDecorator(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText() === 'Component') meta = node.expression.arguments[0];
+    if (ts.isDecorator(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText() === decorator) meta = node.expression.arguments[0];
     ts.forEachChild(node, visit);
   };
   visit(sf);
+  if (!meta) return false;
   const prop = (n) => meta.properties.find((p) => p.name?.getText() === n);
   const imports = prop('imports');
-  if (prop('standalone')?.initializer.kind === ts.SyntaxKind.FalseKeyword) return false;
+  const flag = prop('standalone')?.initializer.kind;
+  const standalone = flag === ts.SyntaxKind.TrueKeyword ? true : flag === ts.SyntaxKind.FalseKeyword ? false : defaultStandalone;
+  if (decorator === 'Component' && !standalone) {
+    const module = moduleOf.get(className(file));
+    return module ? addImport(module, spec, dry, 'NgModule') : false;
+  }
   if (imports && !ts.isArrayLiteralExpression(imports.initializer)) return false;
+  if (dry) return true;
   if (!imports?.initializer.elements.some((e) => e.getText() === spec.component)) {
     if (imports) {
       const at = imports.initializer.getStart() + 1;
@@ -149,50 +179,62 @@ function addImport(file) {
   return true;
 }
 
-const report = { type, replaced: [], skipped: [] };
-for (const file of all.filter((f) => f.endsWith('.html'))) {
-  const owner = owners.get(path.resolve(file));
-  const source = fs.readFileSync(file, 'utf8');
-  if (!source.includes(`<${type}`)) continue;
-  const parsed = parseTemplate(source, file, { preserveWhitespaces: true, preserveLineEndings: true });
-  const edits = [], forms = [];
-  const componentSource = owner ? fs.readFileSync(owner, 'utf8') : '';
-  const visit = (node, form) => {
-    if (!node) return;
-    if (node.name === 'form' && node.attributes) {
-      const existing = node.references.find((r) => !r.value);
-      form = { node, ref: existing?.name ?? `podForm${forms.length}`, existing: !!existing, used: false };
-      forms.push(form);
-    }
-    if (node.name === type && node.attributes && !node.constructor.name.startsWith('Template')) {
-      const line = node.sourceSpan.start.line + 1;
-      const result = !owner ? { skip: 'template has no component file' } : plan(node, source, form, componentSource);
-      if (result.skip) report.skipped.push({ file: rel(file), line, reason: result.skip });
-      else {
-        const open = node.startSourceSpan, close = node.endSourceSpan;
-        const indent = ' '.repeat(open.start.col + 2);
-        const attrs = result.attrs.length > 2 ? '\n' + result.attrs.map((a) => indent + a).join('\n') + '\n' + ' '.repeat(open.start.col) : ' ' + result.attrs.join(' ');
-        const voidElement = type === 'input';
-        edits.push({ start: open.start.offset, end: open.end.offset, text: `<${spec.tag}${attrs}>` + (voidElement ? `</${spec.tag}>` : '') });
-        if (!voidElement && close && close.start.offset !== open.start.offset) edits.push({ start: close.start.offset, end: close.end.offset, text: `</${spec.tag}>` });
-        report.replaced.push({ file: rel(file), line, warnings: result.warnings });
+const report = { types, replaced: [], skipped: [], components: {} };
+const entry = (owner) => (report.components[rel(owner)] ??= { replaced: 0, skipped: 0 });
+for (const type of types) {
+  const spec = SPECS[type];
+  for (const file of all.filter((f) => f.endsWith('.html'))) {
+    const owner = owners.get(path.resolve(file));
+    if (only && (!owner || rel(owner) !== only)) continue;
+    const source = fs.readFileSync(file, 'utf8');
+    if (!source.includes(`<${type}`)) continue;
+    const parsed = parseTemplate(source, file, { preserveWhitespaces: true, preserveLineEndings: true });
+    const edits = [], forms = [];
+    const componentSource = owner ? fs.readFileSync(owner, 'utf8') : '';
+    const mine = { replaced: [], skipped: [] };
+    const visit = (node, form) => {
+      if (!node) return;
+      if (node.name === 'form' && node.attributes) {
+        const existing = node.references.find((r) => !r.value);
+        form = { node, ref: existing?.name ?? `podForm${forms.length}`, existing: !!existing, used: false };
+        forms.push(form);
       }
+      if (node.name === type && node.attributes && !node.constructor.name.startsWith('Template')) {
+        const line = node.sourceSpan.start.line + 1;
+        const result = !owner ? { skip: 'template has no component file' } : plan(node, source, form, componentSource, type);
+        if (result.skip) mine.skipped.push({ type, component: owner && rel(owner), file: rel(file), line, reason: result.skip });
+        else {
+          const open = node.startSourceSpan, close = node.endSourceSpan;
+          const indent = ' '.repeat(open.start.col + 2);
+          const attrs = result.attrs.length > 2 ? '\n' + result.attrs.map((a) => indent + a).join('\n') + '\n' + ' '.repeat(open.start.col) : ' ' + result.attrs.join(' ');
+          const voidElement = type === 'input';
+          edits.push({ start: open.start.offset, end: open.end.offset, text: `<${spec.tag}${attrs}>` + (voidElement ? `</${spec.tag}>` : '') });
+          if (!voidElement && close && close.start.offset !== open.start.offset) edits.push({ start: close.start.offset, end: close.end.offset, text: `</${spec.tag}>` });
+          mine.replaced.push({ type, component: rel(owner), file: rel(file), line, warnings: result.warnings });
+        }
+      }
+      for (const key of ['children', 'branches', 'cases', 'groups']) node[key]?.forEach?.((c) => visit(c, form));
+      for (const key of ['empty', 'placeholder', 'loading', 'error']) if (node[key] && typeof node[key] === 'object') visit(node[key], form);
+    };
+    parsed.nodes.forEach((n) => visit(n, null));
+    report.skipped.push(...mine.skipped);
+    if (owner) entry(owner).skipped += mine.skipped.length;
+    if (!edits.length) continue;
+    for (const form of forms) {
+      if (form.used && !form.existing) edits.push({ start: form.node.startSourceSpan.start.offset + 5, end: form.node.startSourceSpan.start.offset + 5, text: ` #${form.ref}` });
     }
-    for (const key of ['children', 'branches', 'cases', 'groups']) node[key]?.forEach?.((c) => visit(c, form));
-    for (const key of ['empty', 'placeholder', 'loading', 'error']) if (node[key] && typeof node[key] === 'object') visit(node[key], form);
-  };
-  parsed.nodes.forEach((n) => visit(n, null));
-  if (!edits.length) continue;
-  for (const form of forms) {
-    if (form.used && !form.existing) edits.push({ start: form.node.startSourceSpan.start.offset + 5, end: form.node.startSourceSpan.start.offset + 5, text: ` #${form.ref}` });
+    // Template and TypeScript together: if the import cannot be added, the template is left alone.
+    if (!addImport(owner, spec, dry)) {
+      for (const r of mine.replaced) report.skipped.push({ type, component: r.component, file: r.file, line: r.line, reason: 'could not add the library import to its component or module' });
+      entry(owner).skipped += mine.replaced.length;
+      continue;
+    }
+    report.replaced.push(...mine.replaced);
+    entry(owner).replaced += mine.replaced.length;
+    if (dry) continue;
+    let next = source;
+    for (const e of edits.sort((a, b) => b.start - a.start)) next = next.slice(0, e.start) + e.text + next.slice(e.end);
+    fs.writeFileSync(file, next);
   }
-  if (!addImport(owner)) {
-    for (const r of report.replaced.filter((r) => r.file === rel(file))) report.skipped.push({ file: r.file, line: r.line, reason: 'component is not standalone' });
-    report.replaced = report.replaced.filter((r) => r.file !== rel(file));
-    continue;
-  }
-  let next = source;
-  for (const e of edits.sort((a, b) => b.start - a.start)) next = next.slice(0, e.start) + e.text + next.slice(e.end);
-  fs.writeFileSync(file, next);
 }
 console.log(JSON.stringify(report));

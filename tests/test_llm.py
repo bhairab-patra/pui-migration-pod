@@ -1,4 +1,5 @@
 import os
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -6,6 +7,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("POD_HOME", __import__("tempfile").mkdtemp(prefix="pod-test-home-"))  # never the real runs folder
 
 from pod.agents import llm  # noqa: E402
 

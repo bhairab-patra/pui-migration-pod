@@ -12,15 +12,22 @@ BUNDLED = Path(__file__).resolve().parents[2] / "vendor"
 STYLES = ["styles/fonts.css", "styles/tokens.css", "styles/themes/theme-new.css"]
 
 
-def install(app: Path, log: Path) -> None:
+def install(app: Path, log: Path, legacy: bool = False) -> None:
+    """`legacy` (React and HTML apps): do not let npm add the Angular packages the library lists as peers."""
     if os.environ.get("POD_FAKE_BUILD"):  # tests only
         return
     # --ignore-scripts: the target app's lifecycle scripts never run on this machine.
     args = ["npm", "ci" if (app / "package-lock.json").exists() else "install",
-            "--ignore-scripts", "--no-audit", "--no-fund"]
+            "--ignore-scripts", "--no-audit", "--no-fund",
+            *(["--legacy-peer-deps"] if legacy else [])]
     code, output = shell.run(args, app, log=log)
     if code and args[1] == "ci":
         code, output = shell.run(["npm", "install", *args[2:]], app, log=log)
+    if code and "ERESOLVE" in output:
+        # The app already lists the UI library (an earlier run put it in your folder) and it asks for a newer
+        # Angular than the app has. Only the peer check is relaxed; the build check says whether it works.
+        shell.say("Peer dependency conflict (Angular older than the library asks for); retrying with --legacy-peer-deps")
+        code, output = shell.run(["npm", "install", "--legacy-peer-deps", *args[2:]], app, log=log)
     if code:
         raise RuntimeError("npm install failed:\n" + output[-3000:])
 
@@ -37,6 +44,15 @@ def upgrade_hops(profile: dict, catalog: dict) -> list[int]:
     current = major(profile["installedVersion"] or profile["declaredVersion"])
     required = major(catalog["peerDependencies"].get("@angular/core"))
     return list(range(current + 1, required + 1)) if current else []
+
+
+def angular_is_older_than_library(app: Path, catalog: dict) -> bool:
+    """True when the library asks for a newer Angular than the app has, so npm must be told to accept it."""
+    installed = store.read_json(app / "node_modules" / "@angular" / "core" / "package.json", {}).get("version")
+    declared = store.read_json(app / "package.json", {}).get("dependencies", {}).get("@angular/core")
+    wanted = major(catalog.get("peerDependencies", {}).get("@angular/core"))
+    have = major(installed or declared)
+    return bool(wanted and have and have < wanted)
 
 
 def upgrade(app: Path, target: int, log: Path) -> None:
@@ -76,12 +92,27 @@ def default_package() -> str:
     return source if Path(source).is_dir() and (Path(source) / "package.json").exists() else ""
 
 
-def add_library(app: Path, package: str, log: Path) -> str:
+def add_library_from_registry_first(app: Path, version: str, fallback: str, log: Path, legacy: bool = False,\
+                                    **options) -> str:
+    """The normal way: `npm install @solifi/platform-ui-lib@<version>`, so package.json names the version.
+    If the registry cannot be reached from here (sign-in, proxy, certificate), the copy shipped with the pod is used."""
+    try:
+        return add_library(app, f"{LIBRARY}@{version}", log, legacy, **options)
+    except Exception as error:
+        if not fallback:
+            raise
+        shell.say(f"Could not install {LIBRARY}@{version} from the npm registry ({str(error).splitlines()[0][:160]}). "
+                  "Using the copy that ships with the pod instead.")
+        return add_library(app, fallback, log, legacy, **options)
+
+
+def add_library(app: Path, package: str, log: Path, legacy: bool = False, styles="angular") -> str:
     """`package` is a built library folder, a .tgz, or an npm spec such as @solifi/platform-ui-lib@1.1.0."""
     if os.environ.get("POD_FAKE_BUILD"):  # tests only
         (app / "library.txt").write_text(package or LIBRARY, encoding="utf-8")
         return package
     path = Path(package)
+    registry = False
     if path.exists():
         vendor = app / "vendor"
         vendor.mkdir(exist_ok=True)
@@ -97,10 +128,14 @@ def add_library(app: Path, package: str, log: Path) -> str:
         spec = f"./vendor/{tarball.name}"
     elif re.fullmatch(rf"{re.escape(LIBRARY)}(@[\w.^~-]+)?", package):
         spec = package
+        registry = "@" in package
     else:
         raise RuntimeError(f"Library package not found: {package or '(not set)'}")
-    shell.check(["npm", "install", spec, "--ignore-scripts", "--no-audit", "--no-fund"], app, log=log)
-    _add_styles(app)
+    # legacy: Angular was not upgraded, so npm must be told to accept the library's newer Angular peers.
+    shell.check(["npm", "install", spec, "--ignore-scripts", "--no-audit", "--no-fund",
+                 *(["--legacy-peer-deps"] if legacy else []), *(["--save-exact"] if registry else [])], app, log=log)
+    if styles == "angular":  # web apps load the styles themselves (agents/web.py)
+        _add_styles(app)
     ignore = app / ".gitignore"
     if ignore.exists() and "!vendor/" not in ignore.read_text(encoding="utf-8"):
         with ignore.open("a", encoding="utf-8") as f:
@@ -144,9 +179,9 @@ def remove_library(app: Path, old: str, log: Path) -> None:
                     app, log=log)
 
 
-def switch_library(app: Path, old: str, package: str, log: Path) -> dict:
+def switch_library(app: Path, old: str, package: str, log: Path, legacy: bool = False) -> dict:
     """Call remove_library first."""
-    spec = add_library(app, package, log)
+    spec = add_library(app, package, log, legacy)
     # Only real import/export statements: the same name inside example text is left alone.
     pattern = re.compile(rf"^(\s*(?:import|export)(?![\w:])[^;'\"`]*?(?:from\s*)?)(['\"]){re.escape(old)}(['\"/])", re.M)
     files = []

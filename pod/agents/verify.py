@@ -7,12 +7,16 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .. import shell
+from . import web
 
 
-def _build(app: Path, log: Path) -> tuple[bool, str]:
+def _build(app: Path, log: Path, framework: str = "angular") -> tuple[bool, str]:
     if os.environ.get("POD_FAKE_BUILD"):  # tests only
-        broken = any("POD_BREAK" in p.read_text(encoding="utf-8", errors="ignore") for p in app.rglob("*.html"))
+        broken = any("POD_BREAK" in p.read_text(encoding="utf-8", errors="ignore")
+                     for kind in ("*.html", "*.jsx", "*.tsx") for p in app.rglob(kind) if "node_modules" not in p.parts)
         return not broken, "fake build error" if broken else ""
+    if web.is_web(framework):
+        return web.build(app, framework, log, app / ".pod-dist")
     code, output = shell.run(["node", "node_modules/@angular/cli/bin/ng.js", "build", "--configuration",
                               "development", "--output-path", ".pod-dist"], app, log=log)
     return code == 0, re.sub(r"\x1b\[[0-9;]*m", "", output)[-30000:] if code else ""
@@ -37,11 +41,17 @@ class _Spa(SimpleHTTPRequestHandler):
         return super().send_head()
 
 
-def _screens(app: Path, out: Path) -> tuple[list[dict], str | None]:
-    dist = app / ".pod-dist"
-    root = next((p.parent for p in sorted(dist.rglob("index.html"), key=lambda p: len(p.parts))), None)
-    if not root:
-        return [], "no index.html in the build output"
+def _screens(app: Path, out: Path, framework: str = "angular") -> tuple[list[dict], str | None]:
+    if framework == "html":  # nothing is built: the folder itself is the site
+        root, wanted = app, web.pages(app)[:12]
+        if not wanted:
+            return [], "no HTML page found"
+    else:
+        dist = app / ".pod-dist"
+        root = next((p.parent for p in sorted(dist.rglob("index.html"), key=lambda p: len(p.parts))), None)
+        if not root:
+            return [], "no index.html in the build output"
+        wanted = routes(app) if framework == "angular" else [""]
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -57,7 +67,7 @@ def _screens(app: Path, out: Path) -> tuple[list[dict], str | None]:
             context = browser.new_context(viewport={"width": 1280, "height": 800})
             # No traffic leaves the machine: the app under test cannot reach real back ends.
             context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base) else r.abort())
-            for number, route in enumerate(routes(app)):
+            for number, route in enumerate(wanted):
                 shell.checkpoint()  # a pause or Stop takes effect between pages
                 shell.say(f"taking a screenshot of page /{route}")
                 page = context.new_page()
@@ -69,7 +79,9 @@ def _screens(app: Path, out: Path) -> tuple[list[dict], str | None]:
                 name = f"{number:02d}.png"
                 page.screenshot(path=str(out / name))
                 pages.append({"route": "/" + route, "image": name, "errors": errors,
-                              "blank": len(page.inner_text("body").strip()) < 20})
+                              # Library elements draw in a shadow DOM, which inner_text does not see, so controls count too.
+                              "blank": len(page.inner_text("body").strip()) < 20
+                                       and not page.locator("input, button, textarea, select, table, img, canvas, svg").count()})
                 page.close()
             browser.close()
     except Exception as error:  # screenshots are evidence; the build is the hard check
@@ -95,14 +107,14 @@ def _normalise(message: str) -> str:
     return re.sub(r"\d+|https?://\S+", "#", message)
 
 
-def run(app: Path, run_dir: Path, label: str, baseline: dict | None = None) -> dict:
+def run(app: Path, run_dir: Path, label: str, baseline: dict | None = None, framework: str = "angular") -> dict:
     """Return {ok, buildError, pages, newConsoleErrors, note}. `baseline` is an earlier result."""
     log = run_dir / "logs" / f"{label}.log"
-    ok, build_error = _build(app, log)
+    ok, build_error = _build(app, log, framework)
     result = {"label": label, "ok": ok, "buildError": build_error, "pages": [], "newConsoleErrors": [], "note": None}
     if not ok or os.environ.get("POD_FAKE_BUILD"):
         return result
-    result["pages"], result["note"] = _screens(app, run_dir / "shots" / label)
+    result["pages"], result["note"] = _screens(app, run_dir / "shots" / label, framework)
     if baseline:
         old_pages = {p["route"]: p for p in baseline["pages"]}
         for page in result["pages"]:
