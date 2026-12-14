@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import store
 
-RULES = 2  # raise this when the pod learns to convert more, so kept elements are tried again
+RULES = 4  # raise this when the pod learns to convert more, so kept elements are tried again
 DONE = "library"
 
 
@@ -70,6 +70,13 @@ def remember(source: str, app: Path, files: list[str], kept: list[dict], catalog
     store.write_json(_ledger(source), entries)
 
 
+def forget(source: str, files: list[str]) -> None:
+    """Have these files looked at again."""
+    entries = store.read_json(_ledger(source), {})
+    if any(file in entries for file in files):
+        store.write_json(_ledger(source), {k: v for k, v in entries.items() if k not in files})
+
+
 def cached(source: str, app: Path, name: str, files: list[str], work) -> dict:
     """An AI answer about these files, asked again only when one of them changed: repeat runs cost nothing."""
     key = hashlib.sha1(f"{RULES}|".encode() + "|".join(f + _digest(app / f) for f in files).encode()).hexdigest()
@@ -89,10 +96,16 @@ def snapshot(app: Path, source: str) -> dict:
     known = mapping(indexer.latest())
     seen = reviewed(source, app)
     files: dict[str, dict] = {}
+    unsupported: dict[str, dict] = {}
     for item in scan(app)["occurrences"]:
         done = item["kind"] == "migrated"
         if not done and item["element"] not in known:
-            continue  # nothing in the library replaces it, so it is not part of the work
+            if item["element"] != "input:hidden":  # nothing in the library replaces it: listed, not counted
+                row = unsupported.setdefault(item["element"], {"element": item["element"], "count": 0, "files": []})
+                row["count"] += 1
+                if item["file"] not in row["files"]:
+                    row["files"].append(item["file"])
+            continue
         entry = files.setdefault(item["file"], {"file": item["file"], "done": 0, "pending": 0, "items": {}})
         if done:
             entry["done"] += 1
@@ -111,4 +124,5 @@ def snapshot(app: Path, source: str) -> dict:
     done = sum(f["done"] for f in files.values())
     total = done + sum(f["pending"] for f in files.values())
     return {"files": sorted(files.values(), key=lambda f: f["file"]), "done": done, "total": total,
-            "percent": round(100 * done / total) if total else 100}
+            "percent": round(100 * done / total) if total else 100,
+            "unsupported": sorted(unsupported.values(), key=lambda u: u["element"])}

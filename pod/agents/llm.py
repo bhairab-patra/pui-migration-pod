@@ -4,10 +4,13 @@ Optional. LLM_PROVIDER picks "anthropic" (Claude API) or "bedrock" (your AWS acc
 the run's "allow AI" switch, because template and component source is sent to that provider.
 Every change they make goes through the same build check and human approval as the codemod.
 """
+import contextvars
+import hashlib
 import importlib.util
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -125,11 +128,22 @@ def _shapes(catalog: dict, components: list[dict], focus: list[str] | None) -> s
     return f"<types>{text}</types>" if text else ""
 
 
+_usage_lock = threading.Lock()
+
+
+def _used(control) -> dict:
+    """The run's token counts so far. Read from the run's file: several answers can arrive at once."""
+    run_id = getattr(control, "run_id", None)
+    stored = (store.read_json(store.RUNS / run_id / "state.json", {}) or {}).get("aiUsage") if run_id else None
+    return stored or getattr(control, "ai_used", None) or {"calls": 0, "input": 0, "output": 0, "cached": 0, "billed": 0}
+
+
 def _budget_left() -> int:
     limit = int(os.environ.get("POD_AI_TOKEN_BUDGET", "800000"))
     control = shell.CURRENT.get()
-    used = (getattr(control, "ai_used", None) or {}).get("billed", 0)
-    return limit - used
+    run_id = getattr(control, "run_id", None)
+    before = (store.read_json(store.RUNS / run_id / "state.json", {}) or {}).get("aiBase", 0) if run_id else 0
+    return limit - (_used(control).get("billed", 0) - before)
 
 
 def _record_usage(usage) -> None:
@@ -139,14 +153,15 @@ def _record_usage(usage) -> None:
         return
     got = {k: int(getattr(usage, k, 0) or 0) for k in
            ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
-    total = getattr(control, "ai_used", None) or {"calls": 0, "input": 0, "output": 0, "cached": 0, "billed": 0}
-    total["calls"] += 1
-    total["input"] += got["input_tokens"] + got["cache_creation_input_tokens"]
-    total["output"] += got["output_tokens"]
-    total["cached"] += got["cache_read_input_tokens"]
-    total["billed"] += got["input_tokens"] + got["cache_creation_input_tokens"] + got["output_tokens"]
-    control.ai_used = total
-    store.update_state(control.run_id, aiUsage=total)
+    with _usage_lock:
+        total = dict(_used(control))
+        total["calls"] += 1
+        total["input"] += got["input_tokens"] + got["cache_creation_input_tokens"]
+        total["output"] += got["output_tokens"]
+        total["cached"] += got["cache_read_input_tokens"]
+        total["billed"] += got["input_tokens"] + got["cache_creation_input_tokens"] + got["output_tokens"]
+        control.ai_used = total
+        store.update_state(control.run_id, aiUsage=total)
 
 
 def ask_json(task: str, app: Path, paths: list[str], catalog: dict, schema: type[BaseModel], system: str):
@@ -269,10 +284,26 @@ COMPONENT_RULES = """Migrate EVERY element listed below to the platform UI libra
   conditions and accessible names. Remove only styles that no longer apply.
 - Buttons with only an icon: pui-lib-icon-button. Buttons with their own class or directive: still convert, and keep what
   the class did with an input of the library component.
-- Tables: pui-lib-table for rows that are only shown; pui-lib-data-table or pui-lib-expandable-table when rows need actions
-  or selection; pui-lib-editable-table when rows are edited in place with plain fields. Use the column types (badge, link
-  with onLinkClick) and actions from <types>. If a cell needs something the library table cannot draw, KEEP the table and
-  still replace the buttons, inputs, toggles, selects and tags inside its cells with library components.
+- Tables: EVERY mat-table (and table, p-table) becomes a library table. Do not keep one. pui-lib-table for rows that are
+  only shown; pui-lib-data-table or pui-lib-expandable-table when rows need actions or selection;
+  pui-lib-editable-table when rows are edited in place with plain fields. Columns are objects in the TypeScript; when a
+  cell shows something computed, add a display field to the row data (a computed or getter over the same source) and use
+  type badge, pills or link. Use these equivalents for what a cell cannot draw:
+  * a switch or checkbox in a cell: a badge column showing the state, plus a row action that calls the same handler;
+  * buttons or icons in a cell: entries in `actions`; one that was hidden for some rows becomes `disabled` for them;
+  * adding or editing a row with dropdowns or other custom controls: move the add and edit fields into a pui-lib-modal
+    (or pui-lib-form-dialog) with library inputs, select or combobox bound to the same model, opened by the Add button
+    and an Edit row action, and saving through the same methods with the same validation;
+  * the no-data row: emptyTitle / emptyDescription; an outside paginator stays and the table is not paginated itself;
+  * an outside sort or filter keeps feeding [data] the same way.
+  Remove MatTableModule and other imports that are no longer used. Say in notes every visible change of behaviour, so
+  the person reviewing knows what to try.
+- Angular Material: a directive goes with its element (matInput, mat-raised-button, matDatepicker with its toggle and
+  picker becomes one pui-lib-datepicker, matMenuTriggerFor with its mat-menu becomes pui-lib-menu, matSort becomes the
+  table's sorting). Remove Material module imports that nothing uses any more.
+- Bootstrap (also ng-bootstrap, ngx-bootstrap): replace the whole block (card, modal, nav-tabs, dropdown, pagination,
+  list-group, spinner ...) with the library component and drop its Bootstrap classes and data-bs-* attributes; keep the
+  behaviour they gave. Keep grid and spacing classes (row, col-*, m-*, d-*) on plain layout elements.
 - Material wrappers (mat-form-field, mat-label, mat-error) go away with the field they wrap; keep label, hint and error text.
 - Material services (MatSnackBar) and dialogs: use ToastService with one pui-lib-toast-container, or pui-lib-modal, only
   when every caller sent here keeps working.
@@ -280,16 +311,81 @@ COMPONENT_RULES = """Migrate EVERY element listed below to the platform UI libra
   and a short reason. Never invent an input, output or type."""
 
 
-def migrate_component(app: Path, paths: list[str], items: list[dict], catalog: dict) -> Edits:
-    """Everything that is left in one component, in a single request."""
+INSIST = """A previous attempt left these tables in place. Convert them now, using the equivalents in the rules above.
+Keep one only if a behaviour has no equivalent at all, and then name that exact behaviour in `kept`."""
+# Elements that are swapped one for one: less thinking is needed, so the answer comes sooner.
+SIMPLE = {"button", "textarea", "label", "switch", "mat-checkbox", "input:text", "input:email", "input:password",
+          "input:tel", "input:url", "input:search", "input:number"}
+
+
+def _component_request(app: Path, paths: list[str], items: list[dict], catalog: dict, insist: bool = False) -> Edits:
     wanted: dict[tuple, list[int]] = {}
     for i in items:
         wanted.setdefault((i["file"], i["element"], i["replacement"]), []).append(i["line"])
     listing = "\n".join(f"- {file}: {element} -> {replacement}, lines {', '.join(map(str, lines))}"
                         for (file, element, replacement), lines in wanted.items())
     focus = sorted({w for i in items for w in _focus(i["element"], i["replacement"])})
-    edits = _ask(f"{COMPONENT_RULES}\n\nElements:\n{listing}", app, paths, catalog, focus=focus, effort="medium",
-                 max_tokens=32000)
+    effort = "low" if all(i["element"] in SIMPLE for i in items) else "medium"
+    rules = COMPONENT_RULES + (f"\n\n{INSIST}" if insist else "")
+    return _ask(f"{rules}\n\nElements:\n{listing}", app, paths, catalog, focus=focus, effort=effort, max_tokens=32000)
+
+
+# Answers being prepared ahead of their step: (run, hash of exactly what was sent) -> {"done": Event, "edits": ...}
+_ahead: dict[tuple[str, str], dict] = {}
+
+
+def parallel() -> int:
+    """How many components the AI agent works on at once. POD_AI_PARALLEL=1 turns preparing ahead off."""
+    return max(1, int(os.environ.get("POD_AI_PARALLEL", "4")))
+
+
+def _key(app: Path, paths: list[str], items: list[dict]) -> str:
+    text = "".join(p + (app / p).read_text(encoding="utf-8") for p in paths)
+    text += "".join(sorted(f"{i['file']}|{i['element']}|{i['line']}" for i in items))
+    return hashlib.sha1(text.encode()).hexdigest()
+
+
+def prefetch(run_id: str, app: Path, jobs: list[tuple[list[str], list[dict]]], catalog: dict) -> None:
+    slots = threading.Semaphore(parallel())
+    for paths, items in jobs:
+        key = (run_id, _key(app, paths, items))
+        if key in _ahead:
+            continue
+        job = _ahead[key] = {"done": threading.Event(), "edits": None}
+
+        def work(job=job, key=key, paths=paths, items=items):
+            try:
+                with slots:
+                    if key in _ahead:  # not stopped or finished in the meantime
+                        job["edits"] = _component_request(app, paths, items, catalog)
+                        shell.say(f"AI agent: {paths[0]} is ready")
+            except BaseException as error:
+                shell.say(f"AI agent: could not prepare {paths[0]} ahead ({str(error)[:200]}); it is asked again at its step")
+            finally:
+                job["done"].set()
+
+        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
+
+
+def drop(run_id: str) -> None:
+    """Forget what was being prepared for this run, so nothing more is sent for it."""
+    for key in [k for k in _ahead if k[0] == run_id]:
+        _ahead.pop(key, None)
+
+
+def migrate_component(app: Path, paths: list[str], items: list[dict], catalog: dict, run_id: str | None = None,
+                      insist: bool = False) -> Edits:
+    """Everything that is left in one component, in a single request."""
+    edits = None
+    if run_id and not insist:
+        key = (run_id, _key(app, paths, items))
+        job = _ahead.get(key)
+        if job:
+            while not job["done"].wait(0.5):
+                shell.checkpoint()  # Skip and Stop still work while waiting
+            _ahead.pop(key, None)
+            edits = job["edits"]
+    edits = edits or _component_request(app, paths, items, catalog, insist)
     _apply(app, paths, edits)
     return edits
 
@@ -298,7 +394,8 @@ def _focus(element: str, replacement: str) -> list[str]:
     """Words that pick the catalog entries worth sending for this element."""
     words = re.findall(r"[A-Z][a-z]+", replacement.removeprefix("Pui").removesuffix("Component"))
     word = "-".join(words).lower() or replacement.lower()
-    extra = {"mat-table": ["table"], "table": ["table"], "button": ["button", "icon"], "switch": ["switch"],
+    tables = ["table", "modal", "dialog", "select", "combobox", "input", "switch", "button", "icon", "badge", "pagination"]
+    extra = {"mat-table": tables, "table": tables, "p-table": tables, "button": ["button", "icon"], "switch": ["switch"],
              "service:snackbar": ["toast"], "mat-dialog": ["modal", "dialog"]}
     return [word, *extra.get(element, [])]
 
@@ -336,6 +433,10 @@ def migrate_shell(app: Path, info: dict, catalog: dict) -> list[str]:
     task = (f"{SHELL_RULES}\n\nThis application's shell is the component {info['shell']['className']} "
             f"(<{info['shell']['selector']}>). Its menu kind is: {kinds.get(info['kind'], info['kind'])}. "
             f"Header component: {(info.get('header') or {}).get('selector')}; menu component: {(info.get('sidebar') or {}).get('selector')}.")
+    if info.get("slot"):
+        task += (" This shell has no <router-outlet> of its own: it wraps the outlet and shows the page through <ng-content>. "
+                 "Keep <ng-content></ng-content> inside <pui-lib-app-shell> (with the footer after it, if it has one), and do "
+                 "not add a <router-outlet>.")
     edits = _ask(task, app, paths, catalog, focus=["shell", "header", "sidebar", "menu", "nav"], effort="high", max_tokens=32000)
     _apply(app, paths, edits)
     return edits.notes

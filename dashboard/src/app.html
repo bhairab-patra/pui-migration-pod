@@ -64,6 +64,28 @@
       </section>
     } @else if (data(); as d) {
 
+      @if (progress(); as p) {
+        <section class="card overall" aria-label="Migration progress">
+          <div class="overall-head">
+            <strong class="percent">{{ p.percent }}%</strong>
+            <span>{{ p.done }} of {{ p.total }} steps done · {{ p.left }} left@if (p.parts) { · {{ p.partsDone }} of {{ p.parts }} components }@if (d.state.coverage; as cov) { · {{ cov.done }} of {{ cov.total }} elements on the library }</span>
+            <span class="pill" [class]="'pill ' + d.state.status">{{ d.state.status }}</span>
+          </div>
+          <div class="bar big" [class.working]="p.working" role="progressbar" [attr.aria-valuenow]="p.percent" aria-valuemin="0" aria-valuemax="100" aria-label="Whole migration"><span [style.width.%]="p.percent"></span></div>
+          @if (controls(); as c) {
+            <div class="row">
+              <pui-lib-button [disabled]="!c.start || sending()" (buttonClick)="start_()">▶ Start</pui-lib-button>
+              <pui-lib-button variant="secondary" [disabled]="!c.pause || sending()" (buttonClick)="act('pause')">⏸ Pause</pui-lib-button>
+              <pui-lib-button variant="tertiary-outline" [disabled]="!c.stop || sending()" (buttonClick)="stopRun()">■ Stop</pui-lib-button>
+              @if (c.ended && c.installed && !d.state.allowAi && env()?.ai?.available) { <pui-lib-button variant="secondary" (buttonClick)="act('remaining', { allowAi: true })">Turn on the AI agent and start</pui-lib-button> }
+              @if (c.ended && c.installed) { <span class="muted">Start migrates what is left in this run, including files you added since.</span> }
+            </div>
+          }
+          @if (d.state.note) { <p><strong>{{ d.state.note }}</strong></p> }
+          <p class="muted">@if (p.working && p.now) { Now: {{ p.now }} } @else if (d.state.status === 'waiting') { Waiting for your decision }@if (d.state.aiUsage; as u) { · AI agent: {{ u.calls }} calls, {{ u.billed | number }} tokens used }</p>
+        </section>
+      }
+
       @if (gate(); as g) {
         <section class="card gate" aria-live="polite">
           <h2>Your decision: {{ g.title }}</h2>
@@ -83,7 +105,7 @@
             @for (o of g.options; track o.type) {
               <div class="row"><pui-lib-checkbox [label]="o.label || o.type + ' (' + o.count + ' uses)'" [checked]="selected().includes(o.type)" (checkedChange)="toggle(o.type, $event)"></pui-lib-checkbox></div>
             }
-            <p class="muted">Next: install packages, build the app as it is now and take screenshots. This can take several minutes.</p>
+            <p class="muted">Next: {{ g.next }}</p>
           }
 
           @if (change(); as c) {
@@ -139,13 +161,9 @@
 
       <section class="card">
         <h2>Progress <span class="pill" [class]="'pill ' + d.state.status">{{ d.state.status }}</span></h2>
-        @if (progress(); as p) {
-          <div class="bar" role="progressbar" [attr.aria-valuenow]="p.done" aria-valuemin="0" [attr.aria-valuemax]="p.total" [attr.aria-label]="p.done + ' of ' + p.total + ' steps done'"><span [style.width.%]="p.percent"></span></div>
-          <p class="muted">{{ p.done }} of {{ p.total }} steps done@if (d.state.aiUsage; as u) { · AI agent: {{ u.calls }} calls, {{ u.billed | number }} tokens used, {{ u.cached | number }} read from cache at a tenth of the price }</p>
-        }
         <table>
           @for (r of rows(); track r.key) {
-            <tr [class.child]="r.level === 1">
+            <tr [class.child]="r.level === 1" [class.off]="r.status === 'disabled'">
               <th [style.padding-left.px]="r.level ? 28 : 0">{{ r.title }}</th>
               <td><span class="pill" [class]="'pill ' + r.status">{{ r.status }}</span></td>
               <td>{{ r.summary }}</td>
@@ -162,23 +180,14 @@
         }
         @if (d.state.status === 'running') {
           <p class="muted">{{ d.state.paused ? 'Paused. It stops before the next command; a command that is already running finishes first.' : 'Working… this page updates by itself.' }}</p>
-          <div class="row">
-            @if (d.state.paused) {
-              <pui-lib-button (buttonClick)="act('continue')">Continue</pui-lib-button>
-            } @else {
-              <pui-lib-button variant="secondary" (buttonClick)="act('pause')">Pause</pui-lib-button>
-            }
-            @if (skippable()) {
-              <pui-lib-button variant="secondary" (buttonClick)="act('skip')">Skip this step</pui-lib-button>
-            }
-            <pui-lib-button variant="tertiary-outline" (buttonClick)="act('stop')">Stop now</pui-lib-button>
-          </div>
-          <p class="muted">Skip drops the step that is running and goes on with the next one (skipping an Angular upgrade installs the library on your current Angular; skipping the library ends the run, since nothing can follow). Stop ends everything for now; you can continue later. Both undo the unfinished step. Steps you approved stay.</p>
+          @if (skippable()) {
+            <div class="row"><pui-lib-button variant="secondary" (buttonClick)="act('skip')">Skip this step</pui-lib-button></div>
+          }
+          <p class="muted">Skip drops the step that is running and goes on with the next one (skipping an Angular upgrade installs the library on your current Angular; skipping the library ends the run, since nothing can follow). Stop (at the top) ends everything for now; press Start to go on later. Both undo the unfinished step. Steps you approved stay.</p>
         }
         @if (d.state.error) { <p class="error">{{ d.state.error }}</p> }
         @if (d.state.status === 'failed' || d.state.status === 'interrupted') {
           <div class="row">
-            <pui-lib-button (buttonClick)="act('resume')">{{ d.state.status === 'interrupted' ? 'Continue from this step' : 'Retry from this step' }}</pui-lib-button>
             @if (failedUpgrade()) { <pui-lib-button variant="secondary" (buttonClick)="act('skip')">Skip this upgrade and go on</pui-lib-button> }
           </div>
           @if (d.state.status === 'failed' && !failedUpgrade()) {
@@ -261,6 +270,7 @@
                   @if (f.items.length) {
                     <details>
                       <summary>{{ f.pending }} left</summary>
+                      @if (canRetry()) { <pui-lib-button variant="tertiary-outline" [disabled]="sending()" (buttonClick)="act('remaining', { files: [f.file] })">Try again</pui-lib-button> }
                       <ul class="left">@for (i of f.items; track i.element) { <li>{{ i.count }} × <strong>{{ i.element }}</strong> → {{ i.replacement }}<br><span class="muted">line {{ i.lines.join(', ') }} · {{ i.reason || 'not migrated yet' }}</span></li> }</ul>
                     </details>
                   }
@@ -268,7 +278,13 @@
               </tr>
             }
           </table>
-          <p class="muted">Run the same app again to finish what is left: migrated elements are never redone, and an unchanged file the AI agent already reviewed is not sent to it again. New or edited files are picked up.</p>
+          @if (cov.unsupported?.length) {
+            <details>
+              <summary>No library equivalent: {{ cov.unsupported.length }} kind(s), left as they are and not counted above</summary>
+              <ul class="left">@for (u of cov.unsupported; track u.element) { <li>{{ u.count }} × <strong>{{ u.element }}</strong><br><span class="muted">{{ u.files.join(', ') }}</span></li> }</ul>
+            </details>
+          }
+          <p class="muted">Press Start at the top to finish what is left in this run: migrated elements are never redone, and an unchanged file the AI agent already reviewed is not sent to it again. New or edited files are picked up.</p>
         </section>
       }
 

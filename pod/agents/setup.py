@@ -18,7 +18,7 @@ def install(app: Path, log: Path, legacy: bool = False) -> None:
         return
     # --ignore-scripts: the target app's lifecycle scripts never run on this machine.
     args = ["npm", "ci" if (app / "package-lock.json").exists() else "install",
-            "--ignore-scripts", "--no-audit", "--no-fund",
+            "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline",
             *(["--legacy-peer-deps"] if legacy else [])]
     code, output = shell.run(args, app, log=log)
     if code and args[1] == "ci":
@@ -132,15 +132,30 @@ def add_library(app: Path, package: str, log: Path, legacy: bool = False, styles
     else:
         raise RuntimeError(f"Library package not found: {package or '(not set)'}")
     # legacy: Angular was not upgraded, so npm must be told to accept the library's newer Angular peers.
-    shell.check(["npm", "install", spec, "--ignore-scripts", "--no-audit", "--no-fund",
-                 *(["--legacy-peer-deps"] if legacy else []), *(["--save-exact"] if registry else [])], app, log=log)
+    command = ["npm", "install", spec, "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline",
+               *(["--legacy-peer-deps"] if legacy else []), *(["--save-exact"] if registry else [])]
+    try:
+        shell.check(command, app, log=log)
+    except RuntimeError as error:
+        if legacy or not any(w in str(error) for w in ("ERESOLVE", "legacy-peer-deps")):
+            raise
+        shell.say("Peer dependency conflict; retrying with --legacy-peer-deps")
+        shell.check([*command, "--legacy-peer-deps"], app, log=log)
     if styles == "angular":  # web apps load the styles themselves (agents/web.py)
         _add_styles(app)
+    if path.exists():
+        keep_vendor(app)
+    return spec
+
+
+def keep_vendor(app: Path) -> None:
+    """Many projects ignore *.tgz. Without this exception the library file package.json points to would be left out
+    of the change, and the app could not be installed."""
     ignore = app / ".gitignore"
-    if ignore.exists() and "!vendor/" not in ignore.read_text(encoding="utf-8"):
+    text = ignore.read_text(encoding="utf-8") if ignore.exists() else ""
+    if "!vendor/" not in text:
         with ignore.open("a", encoding="utf-8") as f:
             f.write("\n!vendor/\n!vendor/*.tgz\n")
-    return spec
 
 
 def _add_styles(app: Path) -> None:

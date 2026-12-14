@@ -119,14 +119,17 @@ class Handler(BaseHTTPRequestHandler):
             deleted, problems = runner.delete_many(body.get("runIds") or [])
             return {"message": f"Deleted {deleted} run(s). Your app folders were not touched."
                                + (f" Not deleted: {'; '.join(problems)}" if problems else "")}
-        match = re.fullmatch(r"/api/runs/([\w-]+)/(decision|resume|rollback|redo|pause|continue|skip|stop|check|delete)", path)
+        match = re.fullmatch(r"/api/runs/([\w-]+)/(decision|resume|rollback|redo|remaining|pause|continue|skip|stop|check|delete)", path)
         if not match:
             raise runner.Refused("Unknown action")
         run_id, action = match.groups()
         if action == "decision":
-            runner.decide(run_id, body.get("approved"), body.get("selection"), body.get("note"), body.get("all", False))
+            runner.decide(run_id, body.get("approved"), body.get("selection"), body.get("note"), body.get("all", False),
+                          body.get("stop", False))
         elif action == "resume":
             runner.resume(run_id)
+        elif action == "remaining":
+            runner.continue_run(run_id, body.get("files"), bool(body.get("allowAi")))
         elif action == "rollback":
             runner.rollback(run_id, body.get("step", ""))
         elif action == "pause":

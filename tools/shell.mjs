@@ -37,15 +37,28 @@ const HEADER = /header|toolbar|topbar|banner|app-bar/i;
 const SIDE = /sidebar|side-nav|sidenav|drawer|rail|nav|menu/i;
 const used = (tpl) => [...tpl.matchAll(/<([a-z][\w]*-[\w-]+)/g)].map((m) => m[1]);
 
-let best = null;
+// The layout is the component holding the <router-outlet>, or a component wrapped around the outlet
+// (<app-layout><router-outlet/></app-layout>), which shows the page through <ng-content>.
+const holders = [];
 for (const [selector, c] of Object.entries(components)) {
   if (!c.template || !/<router-outlet/.test(c.template)) continue;
+  holders.push([selector, c, null]);
+  for (const tag of new Set(used(c.template))) {
+    const wrapper = components[tag];
+    if (wrapper?.template?.includes('<ng-content') && new RegExp(`<${tag}[\\s>][\\s\\S]*<router-outlet[\\s\\S]*</${tag}>`).test(c.template)) {
+      holders.push([tag, wrapper, '<ng-content']);
+    }
+  }
+}
+
+let best = null;
+for (const [selector, c, slot] of holders) {
   const kids = used(c.template).filter((s) => components[s]);
   const header = kids.find((s) => HEADER.test(s)) ?? null;
   const side = kids.find((s) => SIDE.test(s) && s !== header) ?? null;
   const native = (/<header[\s>]/.test(c.template) ? 1 : 0) + (/<(nav|aside)[\s>]/.test(c.template) ? 1 : 0);
   const score = (header ? 2 : 0) + (side ? 2 : 0) + native + (/shell|layout/i.test(selector) ? 1 : 0);
-  if (score > 0 && (!best || score > best.score)) best = { selector, c, header, side, score };
+  if (score > 0 && (!best || score > best.score)) best = { selector, c, header, side, score, slot };
 }
 
 if (!best) {
@@ -73,4 +86,4 @@ else {
 const files = [...new Set([shell.ts, shell.html, header?.ts, header?.html, sidebar?.ts, sidebar?.html].filter(Boolean))];
 const migrated = /<pui-lib-app-shell[\s>]/.test(best.c.template);
 const outlet = /<router-outlet/.test(best.c.template);
-console.log(JSON.stringify({ found: true, kind, shell, header, sidebar, files, migrated, outlet }));
+console.log(JSON.stringify({ found: true, kind, shell, header, sidebar, files, migrated, outlet, slot: best.slot ?? null }));

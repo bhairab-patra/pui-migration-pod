@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -34,14 +35,18 @@ def audit(run_id: str, event: str, **details) -> None:
         f.write(json.dumps({"at": now(), "event": event, **details}) + "\n")
 
 
+_state_lock = threading.RLock()  # AI answers arriving at the same time record their tokens here too
+
+
 def update_state(run_id: str, **changes) -> dict:
     path = RUNS / run_id / "state.json"
-    state = read_json(path, {"runId": run_id, "createdAt": now(), "steps": {}})
-    step = changes.pop("step", None)
-    if step:
-        state["steps"][step[0]] = step[1]
-    state.update(changes, updatedAt=now())
-    write_json(path, state)
+    with _state_lock:
+        state = read_json(path, {"runId": run_id, "createdAt": now(), "steps": {}})
+        step = changes.pop("step", None)
+        if step:
+            state["steps"][step[0]] = step[1]
+        state.update(changes, updatedAt=now())
+        write_json(path, state)
     return state
 
 

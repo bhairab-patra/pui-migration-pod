@@ -22,14 +22,19 @@ The browser opens at http://127.0.0.1:8765. Keep the window open; Ctrl+C stops i
 1. **New migration**: enter the app folder or git URL (and `ui` if the app is in a sub-folder), then **Start**.
 2. **Confirm the stack** the pod detected.
 3. Read the **dependency report** and **inventory**, tick what to migrate, approve.
-4. The pod installs packages, builds the untouched app and takes screenshots.
-5. If Angular is too old, it upgrades one major version at a time. Approve each.
-6. **Add the UI library**: review and approve.
-7. For each element type: review the code changes, the left-over list and screenshots, then
+4. **Install and take baseline**: the app is installed, built and photographed as it is now, so later steps can be
+   compared with it. It must build before anything is changed. Upgrading Angular is turned off for now (shown as
+   *disabled*); put `POD_ENABLE_STEPS=prepare,upgrade` in `.env` and restart to turn it on.
+5. **Add the UI library**: review and approve.
+6. For each component: review the code changes, the left-over list and screenshots, then
    **Approve and apply to my folder** or **Reject**.
-8. When the run finishes, every approved change is already in your folder. Run `npm install` there
+7. When the run finishes, every approved change is already in your folder. Run `npm install` there
    to refresh `node_modules`. You can also download the patch. Any step can be rolled back, which also
    takes it out of your folder.
+
+**Start, Pause, Stop** are at the top of the page. After a run has ended, **Start** goes on with the same run: it
+reads your folder again (so new or edited files are included) and migrates only what is left. **Try again** on a file
+asks the AI agent again about something it kept. No new run, copy or scan is needed.
 
 While a task runs you can **Pause** (nothing new starts; a command already running finishes first) or
 **Stop now** (the running command is ended at once and the unfinished step is undone; approved steps
@@ -54,7 +59,12 @@ overwritten; it is listed. For a git URL there is no folder of yours, so use the
 |---|---|
 | Buttons with text, text inputs, textareas | Rule-based codemod |
 | Everything else with a library equivalent: what the codemod leaves, plain HTML, Angular Material, Bootstrap, PrimeNG and ng-zorro elements, `MatSnackBar` | AI agent, one request per component; without it, listed with the reason |
-| What the library cannot draw (for example custom table cells) | Kept, with the reason; the controls inside are still converted |
+| Tables (`mat-table`, `table`, `p-table`) | Always converted, asked a second time if left. What a cell cannot draw changes shape: a toggle becomes a badge and a row action, inline add/edit with dropdowns moves into a dialog. **Check these by hand** |
+
+Detected in any app: every `mat-*` element and Material directive (buttons, datepicker, tooltip, badge, tab nav bar),
+the `MatSnackBar` / `MatBottomSheet` services, Bootstrap by its classes and `data-bs-*` attributes, ng-bootstrap,
+ngx-bootstrap, PrimeNG, ng-zorro, and Material UI / react-bootstrap component names. What has no library component
+(for example `mat-slider`, `mat-stepper`, `mat-tree`, a Bootstrap alert or carousel) is listed on the page.
 
 Parts of a component (table cells, options, form field wrappers) are counted with their parent. The mapping is in
 `catalog/native-map.json`.
@@ -70,7 +80,7 @@ elements tried again without editing the file, delete that app's file in `ledger
 
 | App | Library setup | Layout first | Then | Proof |
 |---|---|---|---|---|
-| Angular | upgrade to 20 (skippable), `npm i`, styles in angular.json | `pui-lib-app-shell` | codemod + AI, per component | `ng build`, screenshots |
+| Angular | `npm i` (upgrade to 20 turned off for now), styles in angular.json | `pui-lib-app-shell` | codemod + AI, per component | `ng build`, screenshots |
 | React (Vite or CRA) | `npm i`, import in the entry file | `<pui-lib-header>` / `<pui-lib-sidebar>` beside the content | AI, per file | the app's build, screenshots |
 | Plain HTML | `npm i`, elements copied to `vendor/platform-ui/`, tags in each page | same as React | AI, per page | screenshots and console errors |
 
@@ -81,7 +91,8 @@ that clicks still work: try the pages yourself before approving.
 
 ## AI agent (optional)
 
-It converts skipped elements and repairs a failed build, once. Tick **Allow the AI agent** on the
+It converts skipped elements and repairs a failed build. It works on several components at once, ahead of their
+step (`POD_AI_PARALLEL`, default 4; 1 turns it off). Stopping a run can leave a few of those requests already paid for. Tick **Allow the AI agent** on the
 run, because source code is sent to the provider.
 
 - **Amazon Bedrock:** copy `.env.example` to `.env`, set the model and region, and sign in with

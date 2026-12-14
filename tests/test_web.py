@@ -10,7 +10,7 @@ from unittest import mock
 PROJECT = Path(__file__).resolve().parent.parent
 HOME = Path(tempfile.mkdtemp(prefix="pod-test-"))
 os.environ.setdefault("POD_HOME", str(HOME))
-os.environ["POD_FAKE_BUILD"] = "1"
+os.environ.update(POD_FAKE_BUILD="1", POD_ENABLE_STEPS="prepare,upgrade", POD_AI_PARALLEL="1")
 sys.path.insert(0, str(PROJECT))
 
 from langgraph.types import Command  # noqa: E402

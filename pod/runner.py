@@ -48,7 +48,11 @@ def _redo_input(compiled, run_id: str, key: str) -> tuple[dict, str]:
     if not values.get("repo"):
         raise Refused("This run has not got far enough to repeat a step.")
     values.update(stop=False, goto=None)
-    if key.startswith("skip:upgrade-"):
+    if key == "remaining":
+        record = state_of(run_id)
+        values.update(allow_ai=bool(record.get("allowAi")))
+        values = graph.replan(values, record.get("retryFiles"))
+    elif key.startswith("skip:upgrade-"):
         values.update(goto="library", hops=[], legacy_peers=True, queue=[], queue_built=False)
     elif key.startswith("upgrade-"):
         values.update(goto="upgrade", hops=[int(key.split("-")[1])], legacy_peers=False, queue=[], queue_built=False)
@@ -87,8 +91,9 @@ def drive(run_id: str, value, redo: str | None = None, allow_ai: bool | None = N
                     value["allow_ai"] = allow_ai  # switched on from the page, for this and every later step
             else:
                 thread = thread_of(run_id)
-            compiled.invoke(value, {"configurable": {"thread_id": thread}, "recursion_limit": 60})
+            compiled.invoke(value, {"configurable": {"thread_id": thread}, "recursion_limit": 1000})
     except shell.Cancelled:
+        llm.drop(run_id)
         shell.CURRENT.set(None)  # clean up without being stopped again
         try:
             repo = store.WORK / run_id
@@ -148,11 +153,36 @@ def start(**options) -> str:
     return run_id
 
 
-def decide(run_id: str, approved: bool, selection=None, note=None, approve_all=False) -> None:
+def continue_run(run_id: str, files: list | None = None, allow_ai: bool | None = None) -> None:
+    """The Start button on a run that has ended: migrate what is left in it, without a new run."""
+    state = state_of(run_id)
+    if state.get("flow") != 2:
+        raise Refused("This run was made by an older version of the pod. Start a New migration.")
+    if state.get("status") not in FINISHED or busy(run_id):
+        raise Refused("This run is still working.")
+    if (state.get("steps", {}).get("library") or {}).get("status") != "committed":
+        raise Refused("The UI library is not installed in this app yet. Run the step 'Add the UI library' again first.")
+    if not (store.WORK / run_id / ".git").exists():
+        raise Refused("The pod's copy of this app is gone. Start a New migration.")
+    use_ai = bool(state.get("allowAi") or allow_ai)
+    if use_ai:
+        ready, why = llm.available()
+        if ready:
+            ready, why = llm.check_sign_in()
+        if not ready:
+            raise Refused(f"The AI agent cannot be used: {why}")
+    store.update_state(run_id, status="running", error=None, gate=None, paused=False, note=None, current="continue",
+                       allowAi=use_ai, retryFiles=[str(f) for f in files or []] or None,
+                       aiBase=(state.get("aiUsage") or {}).get("billed", 0))
+    store.audit(run_id, "run_continued", by=getpass.getuser(), files=files or "everything left")
+    _spawn(run_id, drive, run_id, None, "remaining", True if use_ai else None)
+
+
+def decide(run_id: str, approved: bool, selection=None, note=None, approve_all=False, stop_run=False) -> None:
     if state_of(run_id).get("status") != "waiting":
         raise Refused("This run is not waiting for a decision.")
     answer = {"approved": bool(approved), "selection": selection, "note": note, "by": getpass.getuser(),
-              "all": bool(approved and approve_all)}
+              "all": bool(approved and approve_all), "stopRun": bool(stop_run and not approved)}
     store.update_state(run_id, status="running")
     _spawn(run_id, drive, run_id, Command(resume=answer))
 

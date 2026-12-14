@@ -39,6 +39,7 @@ def sync(run_id: str) -> dict | None:
     base = state["base"]
     changed = [p for p in shell.git(repo, "diff", "--name-only", "-z", "--no-renames", base, "HEAD").split("\0")
                if p and not p.endswith(LOCKFILES) and not guard.sensitive_path(p)]
+    yours = set(state.get("yours") or [])  # brought in from your folder and not changed by the pod: not "written"
     applied: dict = {k: v for k, v in (state.get("applied") or {}).items() if not k.endswith(LOCKFILES) and not guard.sensitive_path(k)}
     written, removed, conflicts = [], [], []
     for path in sorted(set(changed) | set(applied)):
@@ -62,13 +63,69 @@ def sync(run_id: str) -> dict | None:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(head)
             written.append(path)
+        yours.discard(path)
         applied[path] = _ident(head)
-    summary = {"written": sum(1 for p in changed if p not in conflicts and (root / p).is_file()),
-               "removed": sum(1 for p in changed if p not in conflicts and not (root / p).exists()), "conflicts": conflicts, "folder": str(root),
+    _copy_library(root, repo, store.read_json(store.RUNS / run_id / "app-profile.json", {}) or {})
+    mine = [p for p in changed if p not in conflicts and p not in yours]
+    summary = {"written": sum(1 for p in mine if (root / p).is_file()),
+               "removed": sum(1 for p in mine if not (root / p).exists()), "conflicts": conflicts, "folder": str(root),
                "appDir": (store.read_json(store.RUNS / run_id / "app-profile.json", {}) or {}).get("appDir") or "."}
-    store.update_state(run_id, applied=applied, local=summary)
+    store.update_state(run_id, applied=applied, local=summary, yours=sorted(yours))
     store.audit(run_id, "applied_to_folder", written=len(written), removed=len(removed), conflicts=len(conflicts))
     return summary
+
+
+def _copy_library(root: Path, repo: Path, profile: dict) -> None:
+    """The library file that package.json points to must be there too, even when git ignores *.tgz."""
+    app = profile.get("appDir") or "."
+    manifest = root / app / "package.json"
+    if not manifest.is_file():
+        return
+    wanted = manifest.read_text(encoding="utf-8", errors="ignore")
+    for tarball in (repo / app / "vendor").glob("solifi-platform-ui-lib-*.tgz"):
+        target = root / app / "vendor" / tarball.name
+        if tarball.name in wanted and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(tarball, target)
+
+
+def refresh(run_id: str) -> list[str]:
+    """Bring into the pod's copy what you added, edited or removed in your folder since it was made. Only reads
+    your folder."""
+    state = store.read_json(store.RUNS / run_id / "state.json", {})
+    root = Path(state.get("source", ""))
+    repo = store.WORK / run_id
+    if not state.get("source") or not root.is_dir() or not (repo / ".git").exists():
+        return []
+    skipped = {".git", "node_modules", ".angular", ".pod-dist"}
+
+    def wanted(name: str) -> bool:
+        return bool(name) and not name.endswith(LOCKFILES) and not guard.sensitive_path(name) \
+            and not Path(name).name.startswith((".env", ".npmrc")) and not skipped & set(Path(name).parts)
+
+    if (root / ".git").exists():
+        names = shell.git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+    else:
+        names = [p.relative_to(root).as_posix() for p in root.rglob("*")
+                 if p.is_file() and not (skipped | {"dist", "target"}) & set(p.relative_to(root).parts)]
+    changed = []
+    for name in filter(wanted, names):
+        mine, copy = root / name, repo / name
+        if mine.is_file() and (not copy.is_file() or _norm(mine.read_bytes()) != _norm(copy.read_bytes())):
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(mine, copy)
+            changed.append(name)
+    for name in filter(wanted, shell.git(repo, "ls-files", "-z").split("\0")):
+        if not (root / name).exists() and (repo / name).is_file():
+            (repo / name).unlink()
+            changed.append(name)
+    if changed:
+        shell.commit(repo, "chore: bring in changes from your folder")
+        # What is in your folder now is the version the pod may replace; anything you edit after this is left alone.
+        applied = {**(state.get("applied") or {}),
+                   **{n: _ident((root / n).read_bytes() if (root / n).is_file() else None) for n in changed}}
+        store.update_state(run_id, applied=applied, yours=sorted(set(state.get("yours") or []) | set(changed)))
+    return changed
 
 
 def check_folder(run_id: str) -> dict | None:

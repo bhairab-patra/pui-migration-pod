@@ -358,6 +358,189 @@
     ],
     "input:datetime-local": [
       "pui-lib-datepicker"
+    ],
+    "matBadge": [
+      "pui-lib-badge"
+    ],
+    "mat-date-range-input": [
+      "pui-lib-datepicker"
+    ],
+    "mat-date-range-picker": [
+      "pui-lib-datepicker"
+    ],
+    "mat-chip-row": [
+      "pui-lib-tag"
+    ],
+    "mat-chip-option": [
+      "pui-lib-tag"
+    ],
+    "mat-tab-nav-bar": [
+      "pui-lib-tabs"
+    ],
+    "cdk-table": [
+      "pui-lib-table",
+      "pui-lib-data-table"
+    ],
+    "mat-calendar": [
+      "pui-lib-datepicker"
+    ],
+    "ngb-datepicker": [
+      "pui-lib-datepicker"
+    ],
+    "mat-action-list": [
+      "pui-lib-list"
+    ],
+    "service:bottomsheet": [
+      "pui-lib-side-panel"
+    ],
+    "class:offcanvas": [
+      "pui-lib-side-panel"
+    ],
+    "class:popover": [
+      "pui-lib-popover"
+    ],
+    "class:skeleton": [
+      "pui-lib-skeleton"
+    ],
+    "class:progress": [
+      "pui-lib-upload-progress"
+    ],
+    "ngb-progressbar": [
+      "pui-lib-upload-progress"
+    ],
+    "progressbar": [
+      "pui-lib-upload-progress"
+    ],
+    "ngb-toast": [
+      "pui-lib-toast-container"
+    ],
+    "ngbTypeahead": [
+      "pui-lib-combobox"
+    ],
+    "tabset": [
+      "pui-lib-tabs"
+    ],
+    "accordion": [
+      "pui-lib-accordion"
+    ],
+    "pagination": [
+      "pui-lib-pagination"
+    ],
+    "pager": [
+      "pui-lib-pagination"
+    ],
+    "Button": [
+      "pui-lib-button"
+    ],
+    "IconButton": [
+      "pui-lib-icon-button"
+    ],
+    "TextField": [
+      "pui-lib-input"
+    ],
+    "Input": [
+      "pui-lib-input"
+    ],
+    "Select": [
+      "pui-lib-select"
+    ],
+    "Checkbox": [
+      "pui-lib-checkbox"
+    ],
+    "Radio": [
+      "pui-lib-radio-group"
+    ],
+    "RadioGroup": [
+      "pui-lib-radio-group"
+    ],
+    "Switch": [
+      "pui-lib-switch"
+    ],
+    "DatePicker": [
+      "pui-lib-datepicker"
+    ],
+    "Autocomplete": [
+      "pui-lib-combobox"
+    ],
+    "Table": [
+      "pui-lib-table",
+      "pui-lib-data-table"
+    ],
+    "DataGrid": [
+      "pui-lib-table",
+      "pui-lib-data-table"
+    ],
+    "Dialog": [
+      "pui-lib-modal"
+    ],
+    "Modal": [
+      "pui-lib-modal"
+    ],
+    "Tabs": [
+      "pui-lib-tabs"
+    ],
+    "Nav": [
+      "pui-lib-tabs"
+    ],
+    "Card": [
+      "pui-lib-card"
+    ],
+    "Chip": [
+      "pui-lib-tag"
+    ],
+    "Badge": [
+      "pui-lib-badge"
+    ],
+    "Snackbar": [
+      "pui-lib-toast-container"
+    ],
+    "Toast": [
+      "pui-lib-toast-container"
+    ],
+    "Drawer": [
+      "pui-lib-side-panel"
+    ],
+    "Offcanvas": [
+      "pui-lib-side-panel"
+    ],
+    "AppBar": [
+      "pui-lib-header"
+    ],
+    "Navbar": [
+      "pui-lib-header"
+    ],
+    "Tooltip": [
+      "pui-lib-tooltip"
+    ],
+    "Popover": [
+      "pui-lib-popover"
+    ],
+    "Pagination": [
+      "pui-lib-pagination"
+    ],
+    "CircularProgress": [
+      "pui-lib-spinner"
+    ],
+    "Spinner": [
+      "pui-lib-spinner"
+    ],
+    "Accordion": [
+      "pui-lib-accordion"
+    ],
+    "Menu": [
+      "pui-lib-menu"
+    ],
+    "Dropdown": [
+      "pui-lib-menu"
+    ],
+    "ProgressBar": [
+      "pui-lib-upload-progress"
+    ],
+    "ListGroup": [
+      "pui-lib-list"
+    ],
+    "Breadcrumb": [
+      "pui-lib-breadcrumb"
     ]
   }
 }

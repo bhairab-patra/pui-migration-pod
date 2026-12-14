@@ -11,13 +11,16 @@ const root = path.resolve(process.argv[2]);
 const SKIP = new Set(['node_modules', 'dist', 'build', 'coverage', 'target', 'out', 'out-tsc', 'vendor', 'node', 'e2e']);
 
 const NATIVE = new Set(['button', 'input', 'select', 'textarea', 'table', 'dialog', 'label', 'header', 'nav', 'aside']);
-const THIRD_PARTY = /^(mat-|p-|ng-select|ag-grid|nz-|ngb-)/;
+const THIRD_PARTY = /^(mat-|p-|ng-select|ag-grid|nz-|ngb-|cdk-table$)/;
+// ngx-bootstrap has no prefix, so these names only count in an app that depends on it.
+const NGX = /^(tabset|accordion|alert|progressbar|pagination|pager|rating|timepicker|carousel)$/;
 // Pieces of a bigger component (table cells, options, form field wrappers): they move with their parent, so they are not counted.
-const PART = /^(mat-(cell|header-cell|footer-cell|row|header-row|footer-row|option|optgroup|label|error|hint|form-field|card-(content|header|actions|title|subtitle|footer|avatar|title-group)|panel-title|panel-description|expansion-panel-header|accordion|divider|tab|radio-button|button-toggle|list-item|sort-header|chip-set|chip-listbox|chip-grid|step|sidenav-container|sidenav-content|drawer-container|drawer-content|toolbar-row|menu-content)|p-(column|sortIcon|template|accordiontab|tabpanel|header|footer))$/;
+const PART = /^(mat-(cell|header-cell|footer-cell|row|header-row|footer-row|option|optgroup|label|error|hint|form-field|card-(content|header|actions|title|subtitle|footer|avatar|title-group)|panel-title|panel-description|expansion-panel-header|accordion|divider|tab|radio-button|button-toggle|list-item|sort-header|chip-set|chip-listbox|chip-grid|step|sidenav-container|sidenav-content|drawer-container|drawer-content|toolbar-row|menu-content|datepicker-toggle|datepicker-actions|text-column|grid-tile|tree-node|nested-tree-node|select-trigger|step-header)|p-(column|sortIcon|template|accordiontab|tabpanel|header|footer))$/;
 const DIALOG_PART = /^mat-dialog-(content|actions|title|container)$/;
 const dialogFiles = new Set();
-const CLASS_HINT = /(?:^|[\s_-])(modal|dialog|select|card|badge|chip|spinner|loader|tabs|toast|breadcrumb|pagination|dropdown|sidebar|tooltip|accordion|alert|list-group|progress)(?=$|[\s_-])/;
-const REACT_UI = new Set('Button IconButton TextField Select Checkbox Radio RadioGroup Switch DatePicker Autocomplete Input Form Table DataGrid Dialog Modal Tabs Card Chip Snackbar Drawer AppBar Tooltip Pagination CircularProgress Accordion Menu'.split(' '));
+const modalFiles = new Set();
+const CLASS_HINT = /(?:^|[\s_-])(modal|dialog|select|card|badge|chip|spinner|loader|tabs|toast|breadcrumb|pagination|dropdown|sidebar|tooltip|accordion|alert|list-group|progress|popover|offcanvas)(?=$|[\s_-])/;
+const REACT_UI = new Set('Button IconButton TextField Select Checkbox Radio RadioGroup Switch DatePicker Autocomplete Input Form Table DataGrid Dialog Modal Tabs Card Chip Snackbar Drawer AppBar Tooltip Pagination CircularProgress Accordion Menu Alert Badge Spinner Nav Navbar Dropdown ProgressBar ListGroup Breadcrumb Offcanvas Toast Popover'.split(' '));
 
 const found = [], errors = [];
 let filesScanned = 0;
@@ -25,31 +28,54 @@ let filesScanned = 0;
 // attrs: plain object of attribute / binding names to static values ('' for bound ones)
 function record(file, line, tag, attrs) {
   const cls = attrs.class ?? attrs.className ?? '';
-  if (PART.test(tag) || 'mat-menu-item' in attrs) return;
+  const classes = cls.split(/\s+/);
+  const has = (pattern) => Object.keys(attrs).some((a) => pattern.test(a));
+  const toggle = attrs['data-bs-toggle'] ?? attrs['data-toggle'];
+  if (PART.test(tag) || has(/^(mat-menu-item|mat-tab-link|matTabLink)$/)) return;
   const relative = path.relative(root, file).replaceAll('\\', '/');
-  if (DIALOG_PART.test(tag) || 'mat-dialog-content' in attrs || 'mat-dialog-actions' in attrs) {  // a dialog is one component however many parts its template has
-    if (!dialogFiles.has(relative)) found.push({ element: 'mat-dialog', tag, kind: 'third-party', file: relative, line, bindings: [] });
+  const add = (element, kind, bindings = []) => found.push({ element, tag, kind, file: relative, line, bindings });
+  if (DIALOG_PART.test(tag) || has(/^mat-dialog-(content|actions)$/)) {  // a dialog is one component however many parts its template has
+    if (!dialogFiles.has(relative)) add('mat-dialog', 'third-party');
     dialogFiles.add(relative);
     return;
   }
-  if (Object.keys(attrs).some((a) => /^\[?matTooltip\]?$/.test(a))) found.push({ element: 'matTooltip', tag, kind: 'third-party', file: relative, line, bindings: [] });
-  let kind = null;
+  // Directives: behaviour put on an element, which has its own library component.
+  if (has(/^\[?matTooltip\]?$/)) add('matTooltip', 'third-party');
+  if (has(/^\[?matBadge\]?$/)) add('matBadge', 'third-party');
+  if (has(/^\[?ngbTooltip\]?$/) || toggle === 'tooltip' || (ngxBootstrap && has(/^\[?tooltip\]?$/))) add('class:tooltip', 'third-party');
+  if (has(/^\[?ngbPopover\]?$/) || toggle === 'popover' || (ngxBootstrap && has(/^\[?popover\]?$/))) add('class:popover', 'third-party');
+  // Bootstrap dialogs: the wrapper, or the body of a dialog opened from code. One per file.
+  if (classes.includes('modal') || classes.includes('modal-body')) {
+    if (!modalFiles.has(relative)) add('class:modal', 'class-hint');
+    modalFiles.add(relative);
+    if (/^(div|section)$/.test(tag)) return;
+  }
+  let kind = null, element = tag;
   if (tag.startsWith('pui-')) kind = 'migrated';
+  else if (has(/^(mat-tab-nav-bar|matTabNavBar)$/)) [element, kind] = ['mat-tab-nav-bar', 'third-party'];
+  else if (classes.includes('nav-tabs') || classes.includes('nav-pills') || has(/^ngbNav$/)) [element, kind] = ['class:tabs', 'class-hint'];
+  else if (classes.includes('navbar')) [element, kind] = ['header', 'native'];
+  else if (classes.some((c) => /^placeholder-(glow|wave)$/.test(c))) [element, kind] = ['class:skeleton', 'class-hint'];
   else if (NATIVE.has(tag)) kind = 'native';
-  else if (THIRD_PARTY.test(tag) || REACT_UI.has(tag)) kind = 'third-party';
-  else if (tag === 'a' && /\bbtn\b|button/.test(cls)) kind = 'native';
-  const spinner = cls.split(/\s+/).some((c) => /^spinner-(border|grow)$/.test(c));  // Bootstrap
-  const hint = !kind && /^(div|span|ul|section|li|a)$/.test(tag) ? (spinner ? 'spinner' : CLASS_HINT.exec(cls)?.[1]) : null;
-  // Only the block root counts: "card" yes, "card-title" no.
-  if (hint && (spinner || cls.split(/\s+/).some((c) => c === hint || c.endsWith(`-${hint}`) || c === 'loader'))) kind = 'class-hint';
+  else if (THIRD_PARTY.test(tag) || REACT_UI.has(tag) || (ngxBootstrap && NGX.test(tag))) kind = 'third-party';
+  else if (tag === 'a' && (/\bbtn\b|button/.test(cls) || has(/^(mat-(raised-|flat-|stroked-|icon-)?button|mat-(mini-)?fab|matButton|matIconButton|matFab)$/))) kind = 'native';
+  if (!kind && /^(div|span|ul|ol|section|li|a)$/.test(tag)) {
+    if (classes.some((c) => /^spinner-(border|grow)$/.test(c))) [element, kind] = ['class:spinner', 'class-hint'];
+    else {
+      const hint = CLASS_HINT.exec(cls)?.[1];
+      // Only the block root counts: "card" yes, "card-title" no.
+      if (hint && hint !== 'modal' && classes.some((c) => c === hint || c.endsWith(`-${hint}`) || c === 'loader')) {
+        [element, kind] = [`class:${hint}`, 'class-hint'];
+      }
+    }
+  }
   if (!kind) return;
-  let element = tag;
-  if (tag === 'input') element = `input:${(attrs.type || 'text').toLowerCase()}`;
-  if (tag === 'a' && kind === 'native') element = 'a:button';
-  if (kind === 'class-hint') element = `class:${hint}`;
+  if (element === 'input') element = `input:${(attrs.type || 'text').toLowerCase()}`;
+  if (tag === 'input' && has(/^\[?(matDatepicker|matDateRangeInput|ngbDatepicker|bsDatepicker|bsDaterangepicker)\]?$/)) element = 'input:date';
+  if (tag === 'input' && has(/^\[?(ngbTypeahead|typeahead)\]?$/)) element = 'ngbTypeahead';
+  if (tag === 'a' && kind === 'native' && element === 'a') element = 'a:button';
   if (attrs.role === 'switch' && (tag === 'button' || tag === 'input')) element = 'switch';
-  const keep = Object.keys(attrs).filter((a) => /^(formControlName|formControl|ngModel|type|\(|\[disabled|on[A-Z]|ref$|#)/.test(a));
-  found.push({ element, tag, kind, file: relative, line, bindings: keep });
+  add(element, kind, Object.keys(attrs).filter((a) => /^(formControlName|formControl|ngModel|type|\(|\[disabled|on[A-Z]|ref$|#)/.test(a)));
 }
 
 function angularTemplate(file, source, lineOffset) {
@@ -121,6 +147,7 @@ function html(file, source) {
 const pkgFile = path.join(root, 'package.json');
 const pkg = fs.existsSync(pkgFile) ? JSON.parse(fs.readFileSync(pkgFile, 'utf8')) : null;
 const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+const ngxBootstrap = 'ngx-bootstrap' in deps;
 const framework = deps['@angular/core'] ? 'angular' : deps.react ? 'react' : deps.vue ? 'vue' : 'html';
 
 function walk(dir) {
@@ -137,9 +164,12 @@ function walk(dir) {
         else if (e.name.endsWith('.ts')) {
           const code = read();
           inlineTemplates(file, code);
-          const snack = /inject\(\s*MatSnackBar\s*\)|:\s*MatSnackBar\b/.exec(code);  // a Material service, not an element
-          if (snack) found.push({ element: 'service:snackbar', tag: 'MatSnackBar', kind: 'third-party',
-            file: path.relative(root, file).replaceAll('\\', '/'), line: code.slice(0, snack.index).split('\n').length, bindings: [] });
+          // Services that show UI: they have no element in a template.
+          for (const [element, names] of [['service:snackbar', 'MatSnackBar|ToastrService'], ['service:bottomsheet', 'MatBottomSheet']]) {
+            const used = new RegExp(`inject\\(\\s*(${names})\\s*\\)|:\\s*(${names})\\b`).exec(code);
+            if (used) found.push({ element, tag: used[1] ?? used[2], kind: 'third-party',
+              file: path.relative(root, file).replaceAll('\\', '/'), line: code.slice(0, used.index).split('\n').length, bindings: [] });
+          }
         }
       } else if (framework === 'react' && /\.(jsx|tsx|js)$/.test(e.name)) { filesScanned++; jsx(file, read()); }
       else if (framework === 'html' && /\.html?$/.test(e.name)) { filesScanned++; html(file, read()); }

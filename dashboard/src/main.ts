@@ -63,12 +63,44 @@ class App {
     });
   });
   readonly changed = computed(() => Object.values<any>(this.data()?.state.steps ?? {}).some((s) => s.status === 'committed'));
+  /** The bar at the top: getting ready is the first 30%, the components are the other 70%. Turned-off steps do not count. */
   readonly progress = computed(() => {
-    const rows = this.rows();
-    if (!rows.length) return null;
-    const done = rows.filter((r: any) => ['passed', 'committed', 'skipped', 'rejected', 'reverted', 'rolled_back'].includes(r.status)).length;
-    return { done, total: rows.length, percent: Math.round((100 * done) / rows.length) };
+    const state = this.data()?.state;
+    const rows = this.rows().filter((r: any) => r.status !== 'disabled');
+    if (!state || !rows.length) return null;
+    const finished = (r: any) => ['passed', 'committed', 'skipped', 'rejected', 'reverted', 'rolled_back'].includes(r.status);
+    const ready = ['clone', 'discovery', 'analyse', 'library'].filter((key) => finished(state.steps?.[key] ?? {})).length;
+    const parts = rows.filter((r: any) => r.level === 1);
+    const partsDone = parts.filter(finished).length;
+    const complete = state.status === 'completed';
+    const percent = complete ? 100 : Math.min(99, Math.round(7.5 * ready + (parts.length ? (70 * partsDone) / parts.length : 0)));
+    const done = rows.filter(finished).length;
+    const running = rows.find((r: any) => r.key === state.current);
+    return { percent, done, total: rows.length, left: complete ? 0 : rows.length - done, parts: parts.length, partsDone,
+      working: state.status === 'running' && !state.paused, now: running?.title ?? '' };
   });
+  /** Start, Pause and Stop for the run that is open. Each is enabled only when it can do something. */
+  readonly controls = computed(() => {
+    const state = this.data()?.state;
+    if (!state) return null;
+    const ended = ['completed', 'stopped'].includes(state.status);
+    const cut = ['failed', 'interrupted'].includes(state.status);
+    const installed = state.steps?.library?.status === 'committed';
+    const running = state.status === 'running';
+    return { start: cut || (running && state.paused) || (ended && installed && state.flow === 2), pause: running && !state.paused,
+      stop: running || state.status === 'waiting', ended, installed };
+  });
+  start_() {
+    const state = this.data().state;
+    if (state.status === 'running') return this.act('continue');
+    if (state.status === 'failed' || state.status === 'interrupted') return this.act('resume');
+    return this.act('remaining');
+  }
+  stopRun() {
+    return this.data().state.status === 'waiting' ? this.act('decision', { approved: false, stop: true }) : this.act('stop');
+  }
+  /** A single file can be asked for again, once the run has ended. */
+  readonly canRetry = computed(() => !!this.controls()?.ended && !!this.controls()?.installed);
   readonly gate = computed(() => (this.data()?.state.status === 'waiting' ? this.data().state.gate : null));
   readonly change = computed(() => {
     const gate = this.gate();

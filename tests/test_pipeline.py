@@ -10,7 +10,7 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parent.parent
 FIXTURES = PROJECT / "tests" / "fixtures"
 HOME = Path(tempfile.mkdtemp(prefix="pod-test-"))
-os.environ.update(POD_HOME=str(HOME), POD_FAKE_BUILD="1")
+os.environ.update(POD_HOME=str(HOME), POD_FAKE_BUILD="1", POD_ENABLE_STEPS="prepare,upgrade", POD_AI_PARALLEL="1")
 sys.path.insert(0, str(PROJECT))
 
 from langgraph.types import Command  # noqa: E402
@@ -73,12 +73,102 @@ class Pipeline(unittest.TestCase):
         return subprocess.run(["git", "-C", str(store.WORK / run), "log", "--format=%s"],
                               capture_output=True, text=True).stdout.splitlines()
 
+    def test_install_and_upgrade_are_shown_as_turned_off_and_do_not_run(self):
+        from unittest import mock
+        from pod import graph
+        ran = []
+        with mock.patch.dict(os.environ, {"POD_ENABLE_STEPS": ""}), \
+             mock.patch.object(graph.setup, "install", lambda *a, **k: ran.append("install")), \
+             mock.patch.object(graph.setup, "upgrade", lambda *a, **k: ran.append("upgrade")):
+            run = self.start()
+            self.decide(run)
+            state = self.decide(run, selection=["button"])
+            self.assertEqual(state["steps"]["prepare"]["status"], "disabled")
+            self.assertEqual(state["steps"]["upgrade-20"]["status"], "disabled")
+            self.assertEqual(state["gate"]["step"], "library", "the library step comes straight after the plan")
+            state = self.decide(run)          # library
+            self.assertEqual(state["gate"]["step"], HOME)
+            self.assertEqual(self.decide(run)["status"], "completed")
+        self.assertEqual(ran, [], "neither step ran")
+
+    def test_components_are_prepared_ahead_and_each_is_asked_once(self):
+        from unittest import mock
+        from pod.agents import llm
+        asked = []
+
+        def request(app, paths, items, catalog, insist=False):
+            asked.append((tuple(paths), app.name))
+            return llm.Edits(files=[], notes=[])
+
+        with mock.patch.dict(os.environ, {"POD_AI_PARALLEL": "3"}), mock.patch.object(llm, "available", lambda: (True, "fake")), \
+             mock.patch.object(llm, "check_sign_in", lambda: (True, "")), mock.patch.object(llm, "repair", lambda *a, **k: []), \
+             mock.patch.object(llm, "_component_request", request):
+            run = self.start_with_ai(self.copy_of_app())
+            self.decide(run)
+            state = self.decide(run, selection=["button", "input", "textarea"])
+            while state["status"] == "waiting":
+                state = self.decide(run, all_remaining=True)
+        self.assertEqual(state["status"], "completed")
+        self.assertTrue(asked)
+        self.assertEqual({where for _, where in asked}, {"prefetch"}, "every answer was prepared on the copy and then used")
+        self.assertEqual(len(asked), len({paths for paths, _ in asked}), "no component is asked twice")
+        self.assertFalse((store.RUNS / run / "prefetch").exists(), "the copy is removed at the end")
+
+    def test_start_goes_on_with_the_same_run_and_picks_up_a_new_component(self):
+        run = self.start()
+        self.decide(run)
+        state = self.decide(run, selection=["button", "input", "textarea"])
+        while state["status"] == "waiting":
+            state = self.decide(run, all_remaining=True)
+        self.assertEqual(state["status"], "completed")
+        base, converted = state["base"], (self.source / "ui" / "src" / "app" / "home.html").read_text(encoding="utf-8")
+        added = self.source / "ui" / "src" / "app" / "later.html"
+        added.write_text("<button type=\"button\">Later</button>\n", encoding="utf-8")
+        (added.with_suffix(".ts")).write_text(
+            "import { Component } from '@angular/core';\n@Component({ selector: 'app-later', templateUrl: './later.html' })\n"
+            "export class LaterComponent {}\n", encoding="utf-8")
+
+        runner.continue_run(run)                              # the Start button
+        runner._active[run].join()
+        state = store.read_json(store.RUNS / run / "state.json")
+        self.assertEqual(state["status"], "waiting")
+        self.assertEqual(state["gate"]["step"], "migrate-src_app_later", "only the new component is migrated")
+        self.assertEqual(state["base"], base, "the same run and the same copy")
+        state = self.decide(run)
+        self.assertEqual(state["status"], "completed")
+        self.assertIn("pui-lib-button", added.read_text(encoding="utf-8"), "written into your folder")
+        self.assertEqual((self.source / "ui" / "src" / "app" / "home.html").read_text(encoding="utf-8"), converted)
+        self.assertEqual(state["steps"][HOME]["status"], "committed", "the earlier work is still listed")
+
+        runner.continue_run(run)                              # nothing left: it ends at once
+        runner._active[run].join()
+        state = store.read_json(store.RUNS / run / "state.json")
+        self.assertEqual(state["status"], "completed")
+        self.assertIn("Nothing new", state["note"])
+
+    def test_stop_during_a_review_ends_the_run_and_start_brings_the_component_back(self):
+        run = self.start()
+        self.decide(run)
+        self.decide(run, selection=["button"])
+        state = self.decide(run)          # library
+        self.assertEqual(state["gate"]["step"], HOME)
+        runner.decide(run, False, stop_run=True)              # the Stop button
+        runner._active[run].join()
+        state = store.read_json(store.RUNS / run / "state.json")
+        self.assertEqual(state["status"], "stopped")
+        runner.continue_run(run)
+        runner._active[run].join()
+        state = store.read_json(store.RUNS / run / "state.json")
+        self.assertEqual(state["gate"]["step"], HOME)
+        self.assertEqual(self.decide(run)["status"], "completed")
+        self.assertIn("pui-lib-button", self.template(run))
+
     def test_what_the_codemod_leaves_goes_to_the_ai_agent_once(self):
         from unittest import mock
         from pod.agents import llm
         sent = []
 
-        def agent(app, paths, items, catalog):
+        def agent(app, paths, items, catalog, **_):
             sent.extend((i["file"], i["element"]) for i in items)
             return llm.Edits(files=[], notes=[], kept=[])   # it keeps everything, as for a cell the library cannot draw
 
@@ -390,6 +480,36 @@ class Pipeline(unittest.TestCase):
             self.assertEqual(info["shell"]["className"], "ShellComponent")
             self.assertIn("src/app/shell/shell.component.html", info["files"])
             self.assertFalse(info["migrated"])
+
+    def test_a_layout_wrapped_around_the_router_outlet_is_the_shell(self):
+        app = Path(tempfile.mkdtemp(prefix="pod-app-"))
+        base = app / "src" / "app"
+        base.mkdir(parents=True)
+        for name, selector, class_name, template in (
+                ("app", "app-root", "App", "<app-main-layout><router-outlet></router-outlet></app-main-layout>"),
+                ("layout", "app-main-layout", "MainLayout",
+                 "<app-sidebar></app-sidebar><app-header></app-header><main><ng-content></ng-content></main>"),
+                ("header", "app-header", "Header", "<header>Title</header>"),
+                ("sidebar", "app-sidebar", "Sidebar", "<nav><a>Home</a></nav>")):
+            (base / f"{name}.ts").write_text(
+                f"@Component({{ selector: '{selector}', template: `{template}` }})\nexport class {class_name} {{}}\n",
+                encoding="utf-8")
+        info = store.run_node("shell.mjs", stdin=store.dumps({"app": str(app)}))
+        self.assertEqual((info["shell"]["className"], info["kind"], info["slot"]), ("MainLayout", "sidebar", "<ng-content"))
+        self.assertEqual(info["files"], ["src/app/layout.ts", "src/app/header.ts", "src/app/sidebar.ts"])
+
+    def test_the_library_file_is_copied_even_when_git_ignores_it(self):
+        from pod import apply
+        from pod.agents import setup
+        root, repo = Path(tempfile.mkdtemp(prefix="pod-root-")), Path(tempfile.mkdtemp(prefix="pod-repo-"))
+        name = "solifi-platform-ui-lib-1.1.0.tgz"
+        (repo / "vendor").mkdir()
+        (repo / "vendor" / name).write_bytes(b"library")
+        (root / "package.json").write_text(f'{{"dependencies": {{"x": "file:vendor/{name}"}}}}', encoding="utf-8")
+        apply._copy_library(root, repo, {})
+        self.assertEqual((root / "vendor" / name).read_bytes(), b"library")
+        setup.keep_vendor(root)
+        self.assertIn("!vendor/*.tgz", (root / ".gitignore").read_text(encoding="utf-8"))
 
     def test_a_single_component_app_without_a_router_still_has_a_shell(self):
         app = Path(tempfile.mkdtemp(prefix="pod-app-"))

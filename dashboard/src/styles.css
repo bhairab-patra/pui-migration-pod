@@ -40,3 +40,14 @@ summary { cursor: pointer; padding: 4px 0; }
 .tight { white-space: nowrap; width: 1%; }
 th.todo { width: 38%; }
 ul.left { margin: 4px 0; padding-left: 18px; }
+.overall { position: sticky; top: 0; z-index: 5; box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
+.overall-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.overall-head > span:not(.pill) { flex: 1; }
+.overall p { margin: 4px 0 0; }
+.percent { font-size: 24px; }
+.bar.big { height: 14px; border-radius: 7px; }
+.bar.working span { background-image: linear-gradient(45deg, rgba(255,255,255,.3) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.3) 50%, rgba(255,255,255,.3) 75%, transparent 75%); background-size: 24px 24px; animation: stripes 1s linear infinite; }
+@keyframes stripes { from { background-position: 24px 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .bar.working span { animation: none; } }
+.disabled { background: #eceef1; color: var(--muted); }
+tr.off { opacity: .55; }
