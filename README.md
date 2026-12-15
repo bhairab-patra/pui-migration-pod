@@ -26,9 +26,13 @@ The browser opens at http://127.0.0.1:8765. Keep the window open; Ctrl+C stops i
    compared with it. It must build before anything is changed. Upgrading Angular is turned off for now (shown as
    *disabled*); put `POD_ENABLE_STEPS=prepare,upgrade` in `.env` and restart to turn it on.
 5. **Add the UI library**: review and approve.
-6. For each component: review the code changes, the left-over list and screenshots, then
+6. **Common steps for every app, in this order**: the app shell (header and side menu, the entry point), then the
+   loaders (every spinner or loading overlay becomes `pui-lib-spinner`, same condition as before), then every icon
+   (`mat-icon`, Material Symbols, Font Awesome and Bootstrap icons become `pui-lib-icon`; an icon the library does
+   not have is listed by name, never guessed). Only after these do the components follow.
+7. For each component: review the code changes, the left-over list and screenshots, then
    **Approve and apply to my folder** or **Reject**.
-7. When the run finishes, every approved change is already in your folder. Run `npm install` there
+8. When the run finishes, every approved change is already in your folder. Run `npm install` there
    to refresh `node_modules`. You can also download the patch. Any step can be rolled back, which also
    takes it out of your folder.
 

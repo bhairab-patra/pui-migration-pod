@@ -498,6 +498,58 @@ class Pipeline(unittest.TestCase):
         self.assertEqual((info["shell"]["className"], info["kind"], info["slot"]), ("MainLayout", "sidebar", "<ng-content"))
         self.assertEqual(info["files"], ["src/app/layout.ts", "src/app/header.ts", "src/app/sidebar.ts"])
 
+    def icon_app(self):
+        app = Path(tempfile.mkdtemp(prefix="pod-app-"))
+        base = app / "src" / "app"
+        base.mkdir(parents=True)
+        (base / "page.ts").write_text(
+            "import { Component } from '@angular/core';\n@Component({ selector: 'app-page', standalone: true, imports: [],"
+            " templateUrl: './page.html' })\nexport class Page {}\n", encoding="utf-8")
+        (base / "page.html").write_text(
+            '<span class="material-symbols-outlined pill-icon">edit</span>\n<mat-icon>delete</mat-icon>\n'
+            '<i class="fa-solid fa-user"></i>\n<i class="bi bi-house"></i>\n<mat-icon>{{ name }}</mat-icon>\n'
+            '<span class="material-icons">deployed_code</span>\n', encoding="utf-8")
+        return app, base
+
+    def test_every_icon_with_a_library_equivalent_is_converted_and_the_rest_is_listed(self):
+        app, base = self.icon_app()
+        report = store.run_node("migrate.mjs", stdin=store.dumps(
+            {"app": str(app), "types": [], "icons": True, "library": "@solifi/platform-ui-lib", "angularMajor": 20}))
+        html = (base / "page.html").read_text(encoding="utf-8")
+        self.assertEqual(len(report["replaced"]), 4)
+        self.assertIn('<pui-lib-icon name="edit" class="pill-icon"></pui-lib-icon>', html)
+        self.assertIn('<pui-lib-icon name="trash"></pui-lib-icon>', html)
+        self.assertIn('name="user"', html)
+        self.assertIn('name="home"', html)
+        self.assertIn("{{ name }}", html, "a dynamic icon name is left for a person")
+        self.assertIn("deployed_code", html, "an icon the library does not have is never guessed")
+        self.assertEqual(sorted(s["reason"] for s in report["skipped"]),
+                         ['no library icon for "deployed_code"', "the icon name is dynamic"])
+        self.assertIn("IconComponent", (base / "page.ts").read_text(encoding="utf-8"))
+
+    def test_the_loader_files_are_found_and_the_icons_step_is_listed_after_the_shell(self):
+        from pod import graph
+        app, base = self.icon_app()
+        (base / "busy.html").write_text('<div class="spinner-overlay"><div class="spinner-dots"></div></div>\n', encoding="utf-8")
+        (base / "busy.ts").write_text("export class Busy {}\n", encoding="utf-8")
+        self.assertEqual(graph._loader_files(app), ["src/app/busy.html", "src/app/busy.ts"])
+        (base / "busy.html").write_text("<pui-lib-spinner [overlay]=\"true\"></pui-lib-spinner>\n", encoding="utf-8")
+        self.assertEqual(graph._loader_files(app), [], "a replaced loader is not asked about again")
+
+    def test_the_icons_step_runs_before_the_components_and_needs_no_ai_agent(self):
+        app = self.copy_of_app()
+        home = app / "ui" / "src" / "app" / "home.html"
+        home.write_text(home.read_text(encoding="utf-8").replace("deployed_code", "close"), encoding="utf-8")
+        run = self.start(app)
+        self.decide(run)
+        self.decide(run, selection=["button", "input", "textarea"])
+        state = self.decide(run)               # library
+        self.assertEqual([c["key"] for c in state["components"]][0], "migrate-icons")
+        self.assertEqual(state["gate"]["step"], "migrate-icons")
+        state = self.decide(run)
+        self.assertEqual(state["steps"]["migrate-icons"]["status"], "committed")
+        self.assertIn('<pui-lib-icon name="close"', self.template(run))
+
     def test_the_library_file_is_copied_even_when_git_ignores_it(self):
         from pod import apply
         from pod.agents import setup
@@ -642,7 +694,7 @@ class Pipeline(unittest.TestCase):
         state = self.decide(run)                 # confirm the detected technology
         self.assertEqual(state["gate"]["kind"], "plan")
         self.assertTrue(state["gate"]["canMigrate"], "the library and the app shell do not depend on plain buttons")
-        self.assertEqual(len(state["gate"]["steps"]), 3)
+        self.assertEqual(len(state["gate"]["steps"]), 4)
         state = self.decide(run, selection=[])   # no element types ticked
         self.assertEqual(state["gate"]["step"], "library")
         state = self.decide(run)

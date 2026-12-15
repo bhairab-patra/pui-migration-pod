@@ -246,6 +246,7 @@ def _plan(state: RunState):
     elif framework == "angular":
         steps = [f"Install {setup.LIBRARY}@{version} with npm and set up its styles",
                  "Migrate the app shell (header, menu, layout): the entry point comes first",
+                 "Update the loaders (spinners) and every icon to the platform UI spinner and icons",
                  "Migrate the other components one by one, template and TypeScript together"]
     answer = _gate(state, "plan", "Choose what to migrate", options=options, hops=hops, steps=steps,
                    canMigrate=True, note=note, agent=web.AGENTS[framework],
@@ -358,7 +359,7 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
             _record(state, key, "skipped", title=title, summary="nothing could be changed automatically; see the skipped list")
         return {}
 
-    if state.get("auto_approve") and key.startswith("migrate-") and key != SHELL_KEY:
+    if state.get("auto_approve") and key.startswith("migrate-") and key not in (SHELL_KEY, LOADERS_KEY):
         answer = {"approved": True, "by": "approve-all"}
         store.audit(state["run_id"], "auto_approved", step=key)
     else:
@@ -478,11 +479,43 @@ def _component_key(path: str) -> str:
 
 SHELL = "@shell"  # the queue entry for the application shell; it always goes first, it is the entry point
 SHELL_KEY = "migrate-shell"
+LOADERS, LOADERS_KEY = "@loaders", "migrate-loaders"            # then the loading indicators ...
+BREADCRUMB, BREADCRUMB_KEY = "@breadcrumb", "migrate-breadcrumb"  # ... the breadcrumb ...
+ICONS, ICONS_KEY = "@icons", "migrate-icons"                    # ... every icon ...
+CLEANUP, CLEANUP_KEY = "@cleanup", "migrate-cleanup"            # ... and, after every component, the dead code and the format
+COMMON = (SHELL, LOADERS, BREADCRUMB, ICONS, CLEANUP)
+REVIEWED_ALWAYS = {SHELL_KEY, LOADERS_KEY, BREADCRUMB_KEY, CLEANUP_KEY}  # never approved by 'approve all'
+# What each AI common step looks for, what it must leave behind, and the library parts it may use.
+AI_COMMON = {
+    LOADERS: {"key": LOADERS_KEY, "title": "Update the loaders to the platform UI spinner", "marker": "pui-lib-spinner",
+              "component": "SpinnerComponent", "rules": "LOADER_RULES", "focus": ["spinner", "loader", "loading"],
+              "tag": re.compile(r"<(mat-spinner|mat-progress-spinner|p-progressspinner)\b|class=\"[^\"]*\b(spinner|loader|spinner-border|"
+                                r"spinner-grow|spinner-overlay|loading-overlay|loading-spinner)\b", re.I),
+              "name": re.compile(r"loading|spinner|loader", re.I)},
+    BREADCRUMB: {"key": BREADCRUMB_KEY, "title": "Update the breadcrumb to the platform UI breadcrumb", "marker": "pui-lib-breadcrumb",
+                 "component": "BreadcrumbComponent", "rules": "BREADCRUMB_RULES", "focus": ["breadcrumb", "icon"],
+                 "tag": re.compile(r"<(mat-breadcrumb|xng-breadcrumb|ngb-breadcrumb|p-breadcrumb)\b|aria-label=\"breadcrumb\"|"
+                                   r"class=\"[^\"]*\bbreadcrumb", re.I),
+                 "name": re.compile(r"breadcrumb", re.I)},
+}
 
 
-def _shell_info(state) -> dict | None:
-    info = store.run_node("shell.mjs", stdin=store.dumps({"app": str(_app(state))}))
-    return info if info.get("found") and not info.get("migrated") else None
+def _common_files(app: Path, step: dict) -> list[str]:
+    """Templates (and their component code) that still draw this part themselves, not with the library."""
+    found: list[str] = []
+    for html in sorted((app / "src").rglob("*.html")) if (app / "src").is_dir() else []:
+        if "node_modules" in html.parts:
+            continue
+        text = html.read_text(encoding="utf-8", errors="ignore")
+        if step["marker"] in text:
+            continue
+        if step["tag"].search(text) or (step["name"].search(html.name) and text.strip()):
+            found += llm._with_component(app, html.relative_to(app).as_posix())
+    return found[:12]
+
+
+def _loader_files(app: Path) -> list[str]:
+    return _common_files(app, AI_COMMON[LOADERS])
 
 
 # Elements that belong to the layout: the app shell step replaces them, not a component step.
@@ -559,9 +592,25 @@ def _plan_components(state) -> list[dict]:
         names = {"sidebar": "header and side menu", "menu": "header and its menu", "header": "header", "plain": "layout"}
         found.append({"key": SHELL_KEY, "path": SHELL, "shell": True, "replaced": 0, "left": 0,
                       "title": f"Migrate the app shell ({shell_info['shell']['className']}: {names[shell_info['kind']]})"})
+    icons = _run_codemod({**state, "types": []}, dry=True, icons=True)
+    if icons["replaced"]:  # deterministic and cheap, so before the steps that ask the AI agent: they then have less to read
+        found.append({"key": ICONS_KEY, "path": ICONS, "common": "icons", "replaced": len(icons["replaced"]), "left": 0, "codemod": 1,
+                      "title": f"Update the icons to the platform UI icons ({len(icons['replaced'])} found)"})
+    for path in (BREADCRUMB, LOADERS):
+        spec = AI_COMMON[path]
+        files = _common_files(_app(state), spec)
+        if files:
+            found.append({"key": spec["key"], "path": path, "common": path[1:], "files": files, "replaced": 0, "left": 0, "title": spec["title"]})
     pending = _pending(state, set((shell_info or {}).get("files") or []))
     reviewed = _unchanged_since_review(state)
-    for path in sorted(set(report["components"]) | set(pending)):
+
+    def rank(path: str) -> int:  # dialogs first (their callers change with them), tables last: they are the biggest
+        elements = {i["element"] for i in pending.get(path, [])}
+        if elements & {"mat-dialog", "class:modal"} or re.search(r"dialog|modal|confirm", path, re.I):
+            return 0
+        return 2 if elements & TABLES else 1
+
+    for path in sorted(set(report["components"]) | set(pending), key=lambda p: (rank(p), p)):
         codemod = (report["components"].get(path) or {}).get("replaced", 0)
         items = pending.get(path, [])
         if not codemod and all(i["file"] in reviewed for i in items):
@@ -600,6 +649,32 @@ def _migrate_shell(state: RunState, info: dict, catalog: dict) -> dict:
     return _change(state, SHELL_KEY, info["title"], "feat(ui): migrate the app shell to the platform UI library", work)
 
 
+def _migrate_common(state: RunState, info: dict, catalog: dict) -> dict:
+    """The steps every app needs right after the app shell: loading indicators, then icons."""
+    if info["path"] == ICONS:
+        def icons():
+            report = _run_codemod({**state, "types": []}, icons=True)
+            report.update(converted=len(report["replaced"]), left=len(report["skipped"]))
+            return report
+        return _change(state, ICONS_KEY, info["title"], "feat(ui): migrate icons to the platform UI library", icons)
+    usable, why = llm.available()
+    if not (state.get("allow_ai") and usable):
+        reason = "the AI agent is off for this run" if not state.get("allow_ai") else f"the AI agent is not ready ({why})"
+        _record(state, LOADERS_KEY, "skipped", title=info["title"],
+                summary=f"not migrated: {reason}. Loading indicators differ in every app, so turn on the AI agent and run again.")
+        return {}
+
+    def loaders():
+        files = [f for f in info["files"] if (_app(state) / f).is_file()]
+        notes = llm.migrate_loaders(_app(state), files, catalog)
+        text = "".join((_app(state) / f).read_text(encoding="utf-8", errors="ignore") for f in files)
+        if "pui-lib-spinner" not in text or "SpinnerComponent" not in text:
+            raise RuntimeError("The AI agent did not produce a library spinner (the template must use pui-lib-spinner and its "
+                               "TypeScript must import SpinnerComponent). Nothing was kept.")
+        return {"aiNotes": notes, "replaced": files, "skipped": []}
+    return _change(state, LOADERS_KEY, info["title"], "feat(ui): migrate loaders to the platform UI library", loaders)
+
+
 def _dialog_callers(app: Path, component: str, items: list[dict]) -> list[str]:
     """A dialog can only move to the library together with the code that opens it."""
     if not any(i["element"] in ("mat-dialog", "class:modal") for i in items):
@@ -636,7 +711,7 @@ def _prefetch(state, components: list[dict]) -> None:
         shell_files = set((_shell_info(state) or {}).get("files") or [])
         jobs = []
         for info in components:
-            if info.get("shell"):
+            if info.get("shell") or info.get("common"):
                 continue
             _, left, paths = _convert_by_rule(state, copy, info, info["path"], shell_files, True)
             if left:
@@ -661,8 +736,9 @@ def _migrate(state: RunState):
     path = state["queue"][0]
     info = next(c for c in store.read_json(_dir(state) / "state.json")["components"] if c["path"] == path)
     catalog = indexer.latest()
-    if web.is_web(state["profile"]["framework"]) or path == SHELL:
-        work_on = _migrate_web if web.is_web(state["profile"]["framework"]) else _migrate_shell
+    if web.is_web(state["profile"]["framework"]) or path in COMMON:
+        work_on = _migrate_web if web.is_web(state["profile"]["framework"]) else \
+            (_migrate_shell if path == SHELL else _migrate_common)
         update = work_on(state, info, catalog)
         _keep_earlier(state, info)
         return {**update, "queue": state["queue"][1:]}
@@ -737,7 +813,8 @@ def replan(state: dict, files: list[str] | None) -> dict:
         app = _app(state)
         names = {coverage.component_of(app, f) for f in files}
         shell_files = set((_shell_info(state) or {}).get("files") or []) if not web.is_web(framework) else set()
-        found = [c for c in found if c["path"] in names or (c.get("shell") and shell_files & set(files))]
+        found = [c for c in found if c["path"] in names or (c.get("shell") and shell_files & set(files))
+                 or (c.get("common") and set(c.get("files") or []) & set(files))]
     waiting = 0
     if not (state.get("allow_ai") and llm.available()[0]):  # only queue what the rule-based codemod can still do
         waiting = sum(1 for c in found if not c.get("codemod"))
