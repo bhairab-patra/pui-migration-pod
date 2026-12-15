@@ -550,6 +550,91 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(state["steps"]["migrate-icons"]["status"], "committed")
         self.assertIn('<pui-lib-icon name="close"', self.template(run))
 
+    def test_answers_as_small_changes_are_applied_exactly_and_refused_when_they_do_not_match(self):
+        from pod.agents import llm
+        app = Path(tempfile.mkdtemp(prefix="pod-app-"))
+        (app / "a.html").write_bytes(b"<p>one</p>\r\n<table>\r\n<tr><td>x</td></tr>\r\n</table>\r\n<p>two</p>\r\n")
+        (app / "b.html").write_text("<p>keep</p>\n", encoding="utf-8")
+        edits = llm.Edits(notes=[], changes=[
+            llm.Change(path="a.html", find="<table>", until="</table>", replace="<pui-lib-table></pui-lib-table>"),
+            llm.Change(path="b.html", find="<p>missing</p>", replace="x")])
+        changed = llm._apply(app, ["a.html", "b.html"], edits)
+        self.assertEqual(changed, ["a.html"])
+        self.assertEqual((app / "a.html").read_bytes(), b"<p>one</p>\r\n<pui-lib-table></pui-lib-table>\r\n<p>two</p>\r\n")
+        self.assertEqual((app / "b.html").read_text(encoding="utf-8"), "<p>keep</p>\n", "a change that does not match changes nothing")
+        self.assertTrue(any("b.html" in n and "not kept" in n for n in edits.notes))
+
+    def test_each_table_is_looked_at_first_and_gets_the_library_table_that_fits(self):
+        from pod import tables
+        app = Path(tempfile.mkdtemp(prefix="pod-app-"))
+        cases = {
+            "plain": "<table><tr><th>A</th></tr><tr><td>1</td></tr></table>",
+            "data": '<table><tr><th (click)="toggleSort(1)">A</th></tr><tr><td><button>edit</button></td></tr></table>',
+            "expand": '<table><tr><th>A</th></tr><tr class="detail-row"><td>x</td></tr></table>',
+            "edit": '<table><tr><th>A</th><th>B</th></tr><tr><td><input [(ngModel)]="a"></td><td><input [(ngModel)]="b"></td></tr></table>',
+        }
+        for name, html in cases.items():
+            (app / f"{name}.html").write_text(html, encoding="utf-8")
+        use = {name: tables.profile(app, f"{name}.html", 1)["use"] for name in cases}
+        self.assertEqual(use, {"plain": "pui-lib-table", "data": "pui-lib-data-table",
+                               "expand": "pui-lib-expandable-table", "edit": "pui-lib-editable-table"})
+
+    def test_the_breadcrumb_files_are_found_until_the_library_breadcrumb_is_used(self):
+        from pod import graph
+        app = Path(tempfile.mkdtemp(prefix="pod-app-"))
+        base = app / "src" / "app"
+        base.mkdir(parents=True)
+        (base / "crumbs.html").write_text('<nav class="breadcrumb" aria-label="Breadcrumb"><a>Home</a></nav>', encoding="utf-8")
+        (base / "crumbs.ts").write_text("export class Crumbs {}\n", encoding="utf-8")
+        spec = graph.AI_COMMON[graph.BREADCRUMB]
+        self.assertEqual(graph._common_files(app, spec), ["src/app/crumbs.html", "src/app/crumbs.ts"])
+        (base / "crumbs.html").write_text("<pui-lib-breadcrumb [items]=\"items\"></pui-lib-breadcrumb>", encoding="utf-8")
+        self.assertEqual(graph._common_files(app, spec), [])
+
+    def test_the_dead_code_agent_removes_only_what_the_migration_made_unused_and_formats(self):
+        app = Path(tempfile.mkdtemp(prefix="pod-app-"))
+        base = app / "src" / "app"
+        (base / "header").mkdir(parents=True)
+        (base / "layout").mkdir()
+        (base / "header" / "header.ts").write_text(
+            "import { Component } from '@angular/core';\n@Component({ selector: 'app-header', standalone: true, templateUrl: './header.html' })\n"
+            "export class Header {}\n", encoding="utf-8")
+        (base / "header" / "header.html").write_text("<header>x</header>\n", encoding="utf-8")
+        (base / "old.ts").write_text(  # unused before the migration too: not ours to remove
+            "import { Component } from '@angular/core';\n@Component({ selector: 'app-old', standalone: true, template: '<i></i>' })\n"
+            "export class Old {}\n", encoding="utf-8")
+        (base / "layout" / "layout.ts").write_text(
+            "import { Component, computed } from '@angular/core';\nimport { Header } from '../header/header';\n"
+            "@Component({ selector: 'app-layout', standalone: true, imports: [Header], templateUrl: './layout.html' })\n"
+            "export class Layout { oldToggle() { return 1; } keep() { return 2; } }\n", encoding="utf-8")
+        (base / "layout" / "layout.html").write_text("<main>{{ keep() }}</main>\n", encoding="utf-8")
+        before = {"src/app/layout/layout.html": "<app-header></app-header><b (click)=\"oldToggle()\"></b>{{ keep() }}"}
+        report = store.run_node("cleanup.mjs", stdin=store.dumps({
+            "app": str(app), "files": ["src/app/layout/layout.ts", "src/app/layout/layout.html"], "before": before,
+            "library": {}, "format": True}))
+        self.assertEqual(sorted(report["removedFiles"]), ["src/app/header/header.html", "src/app/header/header.ts"])
+        self.assertTrue((base / "old.ts").exists(), "code that was already unused before is left alone")
+        code = (base / "layout" / "layout.ts").read_text(encoding="utf-8")
+        self.assertNotIn("Header", code)
+        self.assertNotIn("computed", code)
+        self.assertNotIn("oldToggle", code)
+        self.assertIn("keep()", code)
+        self.assertIn("\n  keep()", code, "the changed file was formatted")
+
+    def test_the_clean_up_step_is_last_and_is_always_reviewed(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"POD_ENABLE_STEPS": "prepare,upgrade,cleanup"}):
+            run = self.start()
+            self.decide(run)
+            self.decide(run, selection=["button", "input", "textarea"])
+            self.decide(run)                      # library
+            state = self.decide(run, all_remaining=True)   # the component, and 'approve all' for the rest
+            self.assertEqual(state["gate"]["step"], "migrate-cleanup", "the clean-up is reviewed even after 'approve all'")
+            self.assertEqual([c["key"] for c in state["components"]][-1], "migrate-cleanup")
+            state = self.decide(run)
+            self.assertEqual(state["steps"]["migrate-cleanup"]["status"], "committed")
+            self.assertIn("formatted", state["steps"]["migrate-cleanup"]["summary"])
+
     def test_the_library_file_is_copied_even_when_git_ignores_it(self):
         from pod import apply
         from pod.agents import setup
@@ -694,7 +779,7 @@ class Pipeline(unittest.TestCase):
         state = self.decide(run)                 # confirm the detected technology
         self.assertEqual(state["gate"]["kind"], "plan")
         self.assertTrue(state["gate"]["canMigrate"], "the library and the app shell do not depend on plain buttons")
-        self.assertEqual(len(state["gate"]["steps"]), 4)
+        self.assertEqual(len(state["gate"]["steps"]), 5)
         state = self.decide(run, selection=[])   # no element types ticked
         self.assertEqual(state["gate"]["step"], "library")
         state = self.decide(run)

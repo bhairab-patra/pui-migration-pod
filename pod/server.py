@@ -7,7 +7,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import indexer, runner, store
+from . import generate, indexer, runner, store
 from .agents import llm, setup
 
 UI = Path(__file__).resolve().parent.parent / "dashboard" / "dist" / "browser"
@@ -77,6 +77,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_environment())
         if path == "/api/runs":
             return self._json(_runs())
+        if path == "/api/generations":
+            return self._json(generate.all_runs())
+        if match := re.fullmatch(r"/api/generations/([\w-]+)", path):
+            try:
+                return self._json(generate.get(match[1]))
+            except runner.Refused:
+                return self.send_error(404)
+        if match := re.fullmatch(r"/api/generations/([\w-]+)/pictures/([\w-]+\.(?:png|jpg|webp|gif))", path):
+            return self._file(store.RUNS / match[1] / "attachments" / match[2])
         if match := re.fullmatch(r"/api/runs/([\w-]+)", path):
             if not (store.RUNS / match[1] / "state.json").exists():
                 return self.send_error(404)
@@ -101,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             self._json(self._act(self.path, body))
-        except runner.Refused as error:
+        except runner.Refused as error:  # generate.Refused is the same class
             self._json({"error": str(error)}, 400)
         except Exception as error:
             self._json({"error": str(error)[-800:]}, 500)
@@ -115,6 +124,26 @@ class Handler(BaseHTTPRequestHandler):
                 source=body.get("source"), branch=body.get("branch"), app_dir=body.get("appDir"),
                 audit=body.get("audit", True), allow_ai=body.get("allowAi", False),
                 library_package=body.get("libraryPackage", ""))}
+        if path == "/api/generate/inspect":
+            return generate.inspect(body.get("folder"), body.get("name"), body.get("tech"))
+        if path == "/api/generate/pick-folder":
+            return {"folder": generate.pick_folder()}
+        if path == "/api/generate":
+            return {"runId": generate.start(body.get("folder"), body.get("name"), body.get("tech"),
+                                            body.get("prompt"), body.get("criteria", ""), body.get("images"))}
+        if match := re.fullmatch(r"/api/generations/([\w-]+)/(stop|undo|delete|retry|continue)", path):
+            run_id, action = match.groups()
+            if action == "undo":
+                done = generate.undo(run_id)
+                return {"message": f"Undone: {done['removed']} files removed, {done['restored']} files put back."}
+            if action == "continue":
+                generate.follow_up(run_id, body.get("prompt", ""), body.get("images"))
+                return {}
+            if action == "retry":
+                generate.retry(run_id, body.get("step", ""))
+                return {}
+            getattr(generate, action)(run_id)
+            return {}
         if path == "/api/delete-runs":
             deleted, problems = runner.delete_many(body.get("runIds") or [])
             return {"message": f"Deleted {deleted} run(s). Your app folders were not touched."

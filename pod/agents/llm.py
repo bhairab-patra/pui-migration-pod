@@ -20,6 +20,9 @@ from .. import guard, shell, store, tables
 
 
 
+IMAGES: contextvars.ContextVar[list] = contextvars.ContextVar("pod_images", default=[])  # (media type, base64) the next ask also sees
+
+
 def provider() -> str:
     return os.environ.get("LLM_PROVIDER", "anthropic").strip().lower()
 
@@ -100,6 +103,11 @@ def _ask(task: str, app: Path, paths: list[str], catalog: dict, focus: list[str]
         try:
             return _ask_once(task, app, paths, catalog, focus, effort, max_tokens, system, schema)
         except RuntimeError as error:
+            if "(max_tokens)" in str(error) and max_tokens < 64000:
+                # The answer (thinking included) was cut off by the size limit: ask again with room for twice as much.
+                shell.say("AI agent: the answer was cut off by the size limit, asking again with a larger limit")
+                return _ask_once(task + "\nKeep the answer compact: no comments or sample data beyond what is needed.",
+                                 app, paths, catalog, focus, "medium", min(max_tokens * 2, 64000), system, schema)
             if "no usable answer (end_turn)" not in str(error):
                 raise
             shell.say("AI agent: the answer could not be read, asking once more")
@@ -117,7 +125,7 @@ def _ask(task: str, app: Path, paths: list[str], catalog: dict, focus: list[str]
 def _compact(catalog: dict, focus: list[str] | None) -> list[dict]:
     """Only the library components that matter for this task, with short input lists: far fewer tokens than the whole
     catalog. An input shows its type only when the type is not obvious (objects and unions)."""
-    words = [f.lower() for f in focus or []]
+    words = [f.lower() for f in focus or [] if f != "*"]  # "*": the whole catalog
     out = []
     for c in catalog["components"]:
         haystack = " ".join([c["name"], c["selector"], *c.get("replaces", [])]).lower()
@@ -210,6 +218,7 @@ def _ask_once(task: str, app: Path, paths: list[str], catalog: dict, focus, effo
                           + _shapes(catalog, components, focus))
     body = ("".join(f"<file path=\"{p}\">\n{c}\n</file>\n" for p, c in contents.items())
             + f"\n{task}" + (CHANGES_HOW if schema is Edits else ""))
+    pictures = [{"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}} for kind, data in IMAGES.get()]
     options = {"model": model(), "max_tokens": max_tokens, "system": system or SYSTEM,
                "thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
     cache = os.environ.get("POD_AI_CACHE", "1") != "0"
@@ -219,13 +228,13 @@ def _ask_once(task: str, app: Path, paths: list[str], catalog: dict, focus, effo
         # Ask for JSON and validate it here, so this works on any Bedrock model.
         tail = {"type": "text", "text": body + f"\nReply with only a JSON object matching this schema:\n{json.dumps(schema.model_json_schema())}"}
         client = anthropic.AnthropicBedrock(aws_region=os.environ["AWS_REGION"])
-        with client.messages.stream(messages=[{"role": "user", "content": [head, tail]}], **options) as stream:
+        with client.messages.stream(messages=[{"role": "user", "content": [head, *pictures, tail]}], **options) as stream:
             response = stream.get_final_message()
         parsed = _parse("".join(b.text for b in response.content if b.type == "text"), schema)
     else:
         with anthropic.Anthropic().beta.messages.stream(
             betas=["server-side-fallback-2026-07-01"], fallbacks="default", output_format=schema,
-            messages=[{"role": "user", "content": [head, {"type": "text", "text": body}]}], **options,
+            messages=[{"role": "user", "content": [head, *pictures, {"type": "text", "text": body}]}], **options,
         ) as stream:
             response = stream.get_final_message()
         parsed = response.parsed_output
@@ -321,12 +330,12 @@ def _files_in(error: str, candidates: list[str]) -> list[str]:
     return sorted(wanted)
 
 
-def repair(app: Path, changed: list[str], error: str, catalog: dict, system: str | None = None) -> list[str]:
+def repair(app: Path, changed: list[str], error: str, catalog: dict, system: str | None = None, intro: str | None = None) -> list[str]:
     candidates = [p for p in changed if (app / p).is_file() and not p.startswith("vendor/")
                   and p.endswith((".html", ".ts", ".tsx", ".jsx", ".js", ".css") if system else (".html", ".ts"))]
     paths = (_files_in(error, candidates) or candidates)[:12]  # only what the error points at, when it points anywhere
     error = error if len(error) <= 8000 else error[:6000] + "\n...\n" + error[-2000:]
-    edits = _ask(f"The build or runtime check failed after migration. Fix it.\n<error>\n{error}\n</error>",
+    edits = _ask(f"{intro or 'The build or runtime check failed after migration. Fix it.'}\n<error>\n{error}\n</error>",
                  app, paths, catalog, focus=None, effort="medium", max_tokens=24000, system=system)
     _apply(app, paths, edits)
     return edits.notes
@@ -524,9 +533,20 @@ pui-lib-spinner, import it from the library). Rules:
 - The application must still compile and behave the same. Use only inputs listed in the catalog."""
 
 
-def migrate_loaders(app: Path, paths: list[str], catalog: dict) -> list[str]:
-    """Rewrite the loading indicators in these files onto the library's spinner."""
-    edits = _ask(LOADER_RULES, app, paths, catalog, focus=["spinner", "loader", "loading"], effort="medium", max_tokens=16000)
+BREADCRUMB_RULES = """Migrate this application's breadcrumb to the library's breadcrumb `BreadcrumbComponent` (selector
+pui-lib-breadcrumb, import it from the library). Rules:
+- The trail becomes <pui-lib-breadcrumb [items]="..."> with items of the library's BreadcrumbItem type (label, and the
+  link the old item had). Build the items from the same data the old markup looped over (an input, a route data or a
+  router based service), and keep the click or routerLink behaviour of each item. The current page is the last item.
+- A back arrow the old breadcrumb had stays as its own button next to the breadcrumb, doing what it did.
+- KEEP the component and its selector and inputs, so every place that uses it keeps working. Remove the old markup and
+  the CSS that only drew the old trail and its separators. Import BreadcrumbComponent and add it to the component's
+  imports array. The application must still compile and behave the same. Use only inputs listed in the catalog."""
+
+
+def migrate_common(rules: str, app: Path, paths: list[str], catalog: dict, focus: list[str]) -> list[str]:
+    """Rewrite one common part (loaders, breadcrumb) in these files onto the library."""
+    edits = _ask(rules, app, paths, catalog, focus=focus, effort="medium", max_tokens=16000)
     _apply(app, paths, edits)
     return edits.notes
 

@@ -1,44 +1,239 @@
-<header>
-  <h1>Platform UI Pod</h1>
-  @if (env()?.catalog; as c) { <span class="muted">{{ c.library }} {{ c.version }} · {{ c.components }} components</span> }
-  <span class="pill" [class.passed]="env()?.ai.available" [class.failed]="!env()?.ai.available && env()?.ai.detail" [title]="env()?.ai.detail">AI agent: {{ env()?.ai.available ? 'ready' : 'not ready' }}</span>
-  <pui-lib-button (buttonClick)="creating.set(true)">New migration</pui-lib-button>
-</header>
+<pui-lib-header [customCss]="css" appTitle="Platform UI Pod" [appSubtitle]="env()?.catalog ? env().catalog.library + ' ' + env().catalog.version + ' · ' + env().catalog.components + ' components' : ''" [defaultLogo]="true" [showUser]="false" [showSearch]="false" [showHelp]="true" (helpClick)="help.set(true)">
+  <div actions class="header-actions">
+    @if (env()) { <pui-lib-badge size="sm" [dot]="true" [color]="env()?.ai.available ? 'success' : env()?.ai.detail ? 'danger' : 'info'" [attr.title]="env()?.ai.detail">AI agent: {{ env()?.ai.available ? 'ready' : 'not ready' }}</pui-lib-badge> }
+    @if (loaded()) {
+      <pui-lib-button variant="secondary" (buttonClick)="openGenerate()">New UI generate</pui-lib-button>
+      <pui-lib-button (buttonClick)="openMigrate()">New migration</pui-lib-button>
+    }
+  </div>
+</pui-lib-header>
 
 @if (env() && !env()?.ai.available && env()?.ai.detail) {
-  <p class="banner">The AI agent is not ready: {{ env()?.ai.detail }} The migration still works without it, but the app shell and anything the codemod cannot convert will be left for you.</p>
+  <pui-lib-card [customCss]="css" class="banner" variant="warning" size="sm">The AI agent is not ready: {{ env()?.ai.detail }} The migration still works without it, but the app shell and anything the codemod cannot convert will be left for you.</pui-lib-card>
 }
 
-<div class="layout">
+<div class="layout" [class.start]="loaded() && mode() === 'migrate' && !runs().length">
   <nav aria-label="Runs">
+    <pui-lib-tabs [customCss]="css" class="nav-tabs" variant="pill" size="sm" [panel]="false" [tabs]="navTabs()" [activeTab]="mode()" (tabChange)="setMode($event.id)"></pui-lib-tabs>
+    @if (mode() === 'migrate') {
     @if (selectable().length) {
       <div class="bulk">
         <pui-lib-checkbox label="Select all" [checked]="picked().length === selectable().length" [indeterminate]="picked().length > 0 && picked().length < selectable().length" (checkedChange)="pickAll($event)"></pui-lib-checkbox>
-        <pui-lib-button variant="secondary" [disabled]="!picked().length" (buttonClick)="confirmDelete.set(picked())">Delete selected ({{ picked().length }})</pui-lib-button>
+        <pui-lib-button size="sm" variant="secondary" [disabled]="!picked().length" (buttonClick)="confirmDelete.set(picked())">Delete selected ({{ picked().length }})</pui-lib-button>
       </div>
     }
     @for (r of runs(); track r.runId) {
-      <button type="button" class="run" [class.on]="!creating() && data()?.state.runId === r.runId" (click)="open(r.runId)">
-        <span class="pill" [class]="'pill ' + r.status">{{ r.status }}</span><br>
-        {{ r.source.split('\\').join('/').split('/').pop() }}<br>
-        <span class="muted">{{ r.runId }}</span>
-      </button>
-      @if (r.status !== 'running') {
-        <div class="cleanup">
-          <pui-lib-checkbox label="Select" [checked]="picked().includes(r.runId)" (checkedChange)="pick(r.runId, $event)"></pui-lib-checkbox>
-          <button type="button" class="link" [attr.aria-label]="'Delete run ' + r.runId" (click)="confirmDelete.set([r.runId])">Delete</button>
-        </div>
+      <div class="run">
+        <pui-lib-card [customCss]="css" variant="default" size="sm" [clickable]="true" [accent]="!creating() && data()?.state.runId === r.runId" (cardClick)="open(r.runId)">
+          <div class="run-card">
+            <pui-lib-badge size="sm" [dot]="true" [color]="tone(r.status)">{{ r.status }}</pui-lib-badge>
+            <strong>{{ r.source.split('\\').join('/').split('/').pop() }}</strong>
+            <span class="muted">{{ r.runId }}</span>
+          </div>
+        </pui-lib-card>
+        @if (r.status !== 'running') {
+          <div class="cleanup">
+            <pui-lib-checkbox label="Select" [checked]="picked().includes(r.runId)" (checkedChange)="pick(r.runId, $event)"></pui-lib-checkbox>
+            <pui-lib-button size="sm" variant="tertiary-outline" [attr.aria-label]="'Delete run ' + r.runId" (buttonClick)="confirmDelete.set([r.runId])">Delete</pui-lib-button>
+          </div>
+        }
+      </div>
+    } @empty {
+      @if (loaded()) {
+        <pui-lib-card [customCss]="emptyCss">
+          <pui-lib-empty-state icon="dashboard" size="sm" title="No migrations yet" description="Start your first migration to move an app to the platform UI library. Every run is listed here with its progress, so you can open it, continue it or delete it later.">
+            @if (!creating()) { <pui-lib-button actions size="sm" (buttonClick)="creating.set(true)">Start a migration</pui-lib-button> }
+          </pui-lib-empty-state>
+        </pui-lib-card>
       }
-    } @empty { <p class="muted">No runs yet.</p> }
+    }
+    } @else {
+    @for (g of gens(); track g.runId) {
+      <div class="run">
+        <pui-lib-card [customCss]="css" variant="default" size="sm" [clickable]="true" [accent]="!genCreating() && gen()?.runId === g.runId" (cardClick)="openGen(g.runId)">
+          <div class="run-card">
+            <pui-lib-badge size="sm" [dot]="true" [color]="tone(g.status)">{{ g.status }}</pui-lib-badge>
+            <strong>{{ name(g.target) }}</strong>
+            <span class="muted">{{ g.tech }} · {{ g.runId.slice(4) }}</span>
+          </div>
+        </pui-lib-card>
+        @if (g.status !== 'running') {
+          <div class="cleanup">
+            <span></span>
+            <pui-lib-button size="sm" variant="tertiary-outline" [attr.aria-label]="'Delete ' + g.runId" (buttonClick)="deleteGen(g.runId)">Delete</pui-lib-button>
+          </div>
+        }
+      </div>
+    } @empty {
+      @if (loaded()) {
+        <pui-lib-card [customCss]="css">
+          <pui-lib-empty-state icon="dashboard" size="sm" title="No generated UIs yet" description="Describe a screen and the pod writes it with platform UI library components. Every generation is listed here and can be undone.">
+            <pui-lib-button actions size="sm" (buttonClick)="openGenerate()">New UI generate</pui-lib-button>
+          </pui-lib-empty-state>
+        </pui-lib-card>
+      }
+    }
+    }
   </nav>
 
   <main>
-    @if (!env() && !error()) { <div class="card">Loading…</div> }
-    @if (error()) { <div class="card error" role="alert">{{ error() }}</div> }
-    @if (message()) { <div class="card" role="status">{{ message() }}</div> }
+    @if (!loaded()) { <div class="loading"><pui-lib-spinner type="dots" label="Loading…"></pui-lib-spinner></div> }
+    @if (error()) { <pui-lib-card [customCss]="css" class="card" variant="critical" role="alert">{{ error() }}</pui-lib-card> }
+    @if (message()) { <pui-lib-card [customCss]="css" class="card" role="status">{{ message() }}</pui-lib-card> }
+
+@if (mode() === 'generate') {
+
+  @if (genCreating()) {
+    <pui-lib-card [customCss]="css" class="card">
+      <h2>Generate a new UI</h2>
+      <p class="muted">Describe the screen you want. The pod writes it with platform UI library components and attaches the library to your project. If the folder already holds a project, the screen is added to it. If not, a new project is created.</p>
+
+      <div class="grid three">
+        <div class="pick">
+          <pui-lib-input label="Folder location" placeholder="C:\projects" [required]="true" [value]="genForm().folder" (valueChange)="setG('folder', $event)"></pui-lib-input>
+          <pui-lib-button variant="secondary" (buttonClick)="browse()">Browse…</pui-lib-button>
+        </div>
+        <pui-lib-select label="Technology" [options]="techOptions" [value]="genForm().tech" [required]="true" (valueChange)="setG('tech', $any($event))"></pui-lib-select>
+        <pui-lib-input label="Project name" placeholder="my-new-app" [value]="genForm().name" (valueChange)="setG('name', $event)"></pui-lib-input>
+      </div>
+
+      @if (plan(); as p) {
+        <div class="plan" [class.bad]="!p.ok">
+          <pui-lib-badge size="sm" [dot]="true" [color]="!p.ok ? 'danger' : p.exists ? 'success' : 'info'">{{ !p.ok ? 'Check the folder' : p.exists ? 'Existing project' : 'New project' }}</pui-lib-badge>
+          <span>{{ p.message }}</span>
+        </div>
+      }
+
+      <div class="stack">
+        <pui-lib-textarea label="What do you want? Describe the UI and your acceptance criteria" [required]="true" [rows]="12" [value]="genForm().prompt" (valueChange)="setG('prompt', $event)"
+          hint="One box for everything: what the screen shows and does, and how you will accept it. The pod checks its work against it and tells you where each point is met."
+          placeholder="An orders screen with a search box and a table of orders (number, customer, status, total) that can be sorted, and an Add order button that opens a form dialog.&#10;&#10;Acceptance criteria:&#10;- Every column can be sorted&#10;- An empty state shows when there are no orders&#10;- The form validates the customer name"></pui-lib-textarea>
+        <div class="attach">
+          <pui-lib-file-button [customCss]="css" label="Attach screenshots (optional)" accept="image/*" [multiple]="true" fileTypesLabel="PNG, JPG, WebP, GIF · up to 4 · 4 MB each" (fileSelected)="attach($event, 'form')"></pui-lib-file-button>
+          @if (formImages().length) {
+            <div class="thumbs">
+              @for (p of formImages(); track $index) {
+                <figure><img [src]="p.data" [alt]="p.name"><figcaption>{{ p.name }}</figcaption>
+                  <pui-lib-button size="sm" variant="tertiary-outline" [attr.aria-label]="'Remove ' + p.name" (buttonClick)="unattach($index, 'form')">Remove</pui-lib-button></figure>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      @if (env() && !env().ai.available) {
+        <p class="error">The AI agent is needed to write the UI, and it is not ready: {{ env().ai.detail }}</p>
+      }
+      <p class="muted">The platform UI library is attached to the project by default. Your request, any screenshots and the project's main files are sent to the AI provider. Every file the pod writes is listed, and one click undoes all of it.</p>
+
+      <div class="row">
+        <pui-lib-button [loading]="sending()" [disabled]="!genForm().folder || genForm().prompt.trim().length < 10 || !env()?.ai?.available || (plan() && !plan().ok)" (buttonClick)="generate()">Generate UI</pui-lib-button>
+        @if (gens().length) { <pui-lib-button variant="tertiary-outline" (buttonClick)="genCreating.set(false); gen() || openGen(gens()[0].runId)">Cancel</pui-lib-button> }
+      </div>
+    </pui-lib-card>
+
+  } @else if (gen(); as g) {
+
+    <pui-lib-card [customCss]="css" class="card">
+      <div class="overall-head">
+        <strong class="percent">{{ genPercent() }}%</strong>
+        <span>{{ g.status === 'running' ? 'Generating' : 'Generated' }} <code>{{ name(g.target) }}</code> · {{ g.tech }}@if (g.aiUsage; as u) { · AI agent: {{ u.calls }} calls, {{ u.billed | number }} tokens }</span>
+        <pui-lib-badge size="sm" [dot]="true" [color]="tone(g.status)">{{ g.status }}</pui-lib-badge>
+      </div>
+      <pui-lib-upload-progress [customCss]="genWorking() ? barBusyCss : barCss" label="UI generation" [progress]="genPercent()"></pui-lib-upload-progress>
+      <div class="row">
+        <pui-lib-button variant="secondary" [disabled]="!genWorking() || sending()" (buttonClick)="actGen('stop')">■ Stop</pui-lib-button>
+        <pui-lib-button variant="tertiary-outline" [disabled]="genWorking() || !genHasFiles() || g.status === 'undone' || sending()" (buttonClick)="actGen('undo')">Undo everything it wrote</pui-lib-button>
+        <pui-lib-button variant="tertiary-outline" (buttonClick)="openGenerate()">New UI generate</pui-lib-button>
+      </div>
+      @if (g.note) { <p><strong>{{ g.note }}</strong></p> }
+    </pui-lib-card>
+
+    @if (g.status === 'completed') {
+      <pui-lib-card [customCss]="css" class="card" [accent]="true">
+        <h2>Change this UI</h2>
+        <p class="muted">Same project, same task: add, change or remove any UI or functionality. Nothing needs to be selected again.</p>
+        <pui-lib-textarea label="What should change?" [rows]="5" [value]="followText()" (valueChange)="followText.set($any($event))"
+          placeholder="Remove the search box. Add a Status filter above the table. The Add order button should be disabled until the customer name is filled in."></pui-lib-textarea>
+        <div class="attach">
+          <pui-lib-file-button [customCss]="css" label="Attach screenshots (optional)" accept="image/*" [multiple]="true" fileTypesLabel="PNG, JPG, WebP, GIF · up to 4 · 4 MB each" (fileSelected)="attach($event, 'follow')"></pui-lib-file-button>
+          @if (followImages().length) {
+            <div class="thumbs">
+              @for (p of followImages(); track $index) {
+                <figure><img [src]="p.data" [alt]="p.name"><figcaption>{{ p.name }}</figcaption>
+                  <pui-lib-button size="sm" variant="tertiary-outline" [attr.aria-label]="'Remove ' + p.name" (buttonClick)="unattach($index, 'follow')">Remove</pui-lib-button></figure>
+              }
+            </div>
+          }
+        </div>
+        <div class="row">
+          <pui-lib-button [loading]="sending()" [disabled]="followText().trim().length < 5 || !env()?.ai?.available" (buttonClick)="sendFollow()">Apply this change</pui-lib-button>
+        </div>
+      </pui-lib-card>
+    }
+
+    <pui-lib-card [customCss]="css" class="card">
+      <h2>Steps</h2>
+      <table>
+        @for (s of genSteps(); track s.key) {
+          <tr>
+            <th>{{ s.title }}</th>
+            <td><pui-lib-badge size="sm" [dot]="true" [color]="tone(s.status)">{{ s.status }}</pui-lib-badge></td>
+            <td>{{ s.summary }}</td>
+            <td class="retry"><pui-lib-button size="sm" variant="tertiary-outline" [disabled]="!canRetryStep($index) || sending()" [attr.aria-label]="'Retry ' + s.title" (buttonClick)="retryStep(s.key)">{{ s.status === 'passed' ? 'Run again' : 'Retry' }}</pui-lib-button></td>
+          </tr>
+        }
+      </table>
+      @if (g.error) { <p class="error">{{ g.error }}</p> }
+    </pui-lib-card>
+
+    @if (g.result; as r) {
+      @if (r.created?.length || r.modified?.length) {
+        <pui-lib-card [customCss]="css" class="card">
+          <h2>What was written <pui-lib-badge size="sm" [dot]="true" color="success">{{ r.created.length }} new · {{ r.modified.length }} changed</pui-lib-badge></h2>
+          <p class="muted">In <code>{{ g.target }}</code></p>
+          @if (r.created.length) { <p><strong>New files</strong></p><ul class="left">@for (f of r.created; track f) { <li><code>{{ f }}</code></li> }</ul> }
+          @if (r.modified.length) { <p><strong>Changed files</strong> <span class="muted">(the original was kept, so Undo can put it back)</span></p><ul class="left">@for (f of r.modified; track f) { <li><code>{{ f }}</code></li> }</ul> }
+          @if (r.run && g.status === 'completed') {
+            <h3 class="shot-route">Run it</h3>
+            <pre class="log">cd "{{ g.target }}"
+{{ r.run }}</pre>
+          }
+        </pui-lib-card>
+      }
+      @if (r.notes?.length) {
+        <pui-lib-card [customCss]="css" class="card">
+          <h2>Acceptance criteria and notes</h2>
+          <ul class="left">@for (n of r.notes; track $index) { <li>{{ n }}</li> }</ul>
+          <p class="muted">Review the screen yourself: open it, click through it, and compare it with each criterion.</p>
+        </pui-lib-card>
+      }
+    }
+
+    <pui-lib-card [customCss]="css" class="card">
+      <h2>Requests in this task <pui-lib-badge size="sm" [dot]="true" color="info">{{ (g.requests || []).length }}</pui-lib-badge></h2>
+      @for (r of g.requests || []; track r.n) {
+        <p><strong>{{ r.n === 1 ? 'First request' : 'Change ' + (r.n - 1) }}</strong></p>
+        <pre class="log">{{ r.text }}</pre>
+        @if (r.images?.length) {
+          <div class="thumbs">@for (i of r.images; track i) { <figure><img [src]="'/api/generations/' + g.runId + '/pictures/' + i" [alt]="'Screenshot ' + i"></figure> }</div>
+        }
+      }
+    </pui-lib-card>
+
+    @if (log()) {
+      <pui-lib-card [customCss]="css" class="card">
+        <h2>Live output</h2>
+        <pre id="livelog" class="log">{{ log() }}</pre>
+        <p class="muted"><a [href]="'/api/runs/' + g.runId + '/live.log'">Download the full log</a></p>
+      </pui-lib-card>
+    }
+  }
+
+} @else {
 
     @if (creating()) {
-      <section class="card">
+      <pui-lib-card [customCss]="runs().length ? css : formCss" class="card">
         <h2>New migration</h2>
         <p class="muted">The pod tests every change on its own copy first. Each change you approve is then written straight into your folder. No git branch is created and nothing is pushed.</p>
         @if (env() && !env().catalog) { <p class="error">The UI library is not indexed yet. See README.md, section Setup.</p> }
@@ -47,8 +242,7 @@
           <pui-lib-input label="Git branch (optional, git URLs only)" placeholder="current branch" [value]="form().branch" (valueChange)="set('branch', $event)"></pui-lib-input>
           <pui-lib-input label="UI folder (optional)" placeholder="found automatically" [value]="form().appDir" (valueChange)="set('appDir', $event)"></pui-lib-input>
         </div>
-        <details class="row">
-          <summary>Options</summary>
+        <details class="row"><summary>Options</summary>
           <div class="row">
             <pui-lib-checkbox label="Scan for vulnerabilities (sends package names to the npm registry)" [checked]="form().audit" (checkedChange)="set('audit', $event)"></pui-lib-checkbox>
           </div>
@@ -61,17 +255,17 @@
           <pui-lib-button [loading]="sending()" [disabled]="!form().source" (buttonClick)="start()">Start</pui-lib-button>
           @if (runs().length) { <pui-lib-button variant="tertiary-outline" (buttonClick)="creating.set(false)">Cancel</pui-lib-button> }
         </div>
-      </section>
+      </pui-lib-card>
     } @else if (data(); as d) {
 
       @if (progress(); as p) {
-        <section class="card overall" aria-label="Migration progress">
+        <pui-lib-card [customCss]="css" class="card overall" aria-label="Migration progress">
           <div class="overall-head">
             <strong class="percent">{{ p.percent }}%</strong>
             <span>{{ p.done }} of {{ p.total }} steps done · {{ p.left }} left@if (p.parts) { · {{ p.partsDone }} of {{ p.parts }} components }@if (d.state.coverage; as cov) { · {{ cov.done }} of {{ cov.total }} elements on the library }</span>
-            <span class="pill" [class]="'pill ' + d.state.status">{{ d.state.status }}</span>
+            <pui-lib-badge size="sm" [dot]="true" [color]="tone(d.state.status)">{{ d.state.status }}</pui-lib-badge>
           </div>
-          <div class="bar big" [class.working]="p.working" role="progressbar" [attr.aria-valuenow]="p.percent" aria-valuemin="0" aria-valuemax="100" aria-label="Whole migration"><span [style.width.%]="p.percent"></span></div>
+          <pui-lib-upload-progress [customCss]="working() ? barBusyCss : barCss" label="Whole migration" [progress]="p.percent"></pui-lib-upload-progress>
           @if (controls(); as c) {
             <div class="row">
               <pui-lib-button [disabled]="!c.start || sending()" (buttonClick)="start_()">▶ Start</pui-lib-button>
@@ -83,11 +277,11 @@
           }
           @if (d.state.note) { <p><strong>{{ d.state.note }}</strong></p> }
           <p class="muted">@if (p.working && p.now) { Now: {{ p.now }} } @else if (d.state.status === 'waiting') { Waiting for your decision }@if (d.state.aiUsage; as u) { · AI agent: {{ u.calls }} calls, {{ u.billed | number }} tokens used }</p>
-        </section>
+        </pui-lib-card>
       }
 
       @if (gate(); as g) {
-        <section class="card gate" aria-live="polite">
+        <pui-lib-card [customCss]="css" class="card gate" [accent]="true" aria-live="polite">
           <h2>Your decision: {{ g.title }}</h2>
 
           @if (g.kind === 'confirm_stack' && d.profile; as p) {
@@ -112,7 +306,7 @@
             @if (!c.verification.ok) {
               <p class="error">{{ c.verification.buildError || c.verification.newConsoleErrors.join('\n') }}</p>
             } @else {
-              <p><span class="pill passed">build and checks passed</span> @if (c.verification.note) { <span class="muted">{{ c.verification.note }}</span> }</p>
+              <p><pui-lib-badge size="sm" [dot]="true" color="success">build and checks passed</pui-lib-badge> @if (c.verification.note) { <span class="muted">{{ c.verification.note }}</span> }</p>
             }
             @if (c.warnings?.length) {
               <div class="warn"><strong>Security check: the new code contains {{ c.warnings.length }} thing(s) worth a look before you approve.</strong>
@@ -132,7 +326,7 @@
             @if (c.verification.pages.length) {
               <details><summary>Screenshots before and after ({{ c.verification.pages.length }} pages)</summary>
                 @for (p of c.verification.pages; track p.route) {
-                  <p><code>{{ p.route }}</code> @if (p.changedPercent !== undefined) { <span class="muted">{{ p.changedPercent }}% of pixels changed</span> } @if (p.blank) { <span class="pill">blank page</span> }</p>
+                  <p><code>{{ p.route }}</code> @if (p.changedPercent !== undefined) { <span class="muted">{{ p.changedPercent }}% of pixels changed</span> } @if (p.blank) { <pui-lib-badge size="sm" [dot]="true" color="warning">blank page</pui-lib-badge> }</p>
                   <div class="shots">
                     @if (p.before) { <img [src]="'/api/runs/' + d.state.runId + '/shots/' + p.before" [alt]="'Before, ' + p.route" loading="lazy"> }
                     <img [src]="'/api/runs/' + d.state.runId + '/shots/' + c.key + '/' + p.image" [alt]="'After, ' + p.route" loading="lazy">
@@ -156,16 +350,16 @@
             }
             <pui-lib-button variant="secondary" [disabled]="sending()" (buttonClick)="decide(false)">{{ g.kind === 'review' ? 'Reject this change' : g.kind === 'plan' && !g.canMigrate ? 'Finish' : 'Stop here' }}</pui-lib-button>
           </div>
-        </section>
+        </pui-lib-card>
       }
 
-      <section class="card">
-        <h2>Progress <span class="pill" [class]="'pill ' + d.state.status">{{ d.state.status }}</span></h2>
+      <pui-lib-card [customCss]="css" class="card">
+        <h2>Progress <pui-lib-badge size="sm" [dot]="true" [color]="tone(d.state.status)">{{ d.state.status }}</pui-lib-badge></h2>
         <table>
           @for (r of rows(); track r.key) {
             <tr [class.child]="r.level === 1" [class.off]="r.status === 'disabled'">
               <th [style.padding-left.px]="r.level ? 28 : 0">{{ r.title }}</th>
-              <td><span class="pill" [class]="'pill ' + r.status">{{ r.status }}</span></td>
+              <td><pui-lib-badge size="sm" [dot]="true" [color]="tone(r.status)">{{ r.status }}</pui-lib-badge></td>
               <td>{{ r.summary }}</td>
               <td>
                 @if (r.status === 'committed' && (d.state.status === 'completed' || d.state.status === 'stopped')) { <pui-lib-button variant="tertiary-outline" (buttonClick)="act('rollback', { step: r.key })">Roll back</pui-lib-button> }
@@ -228,48 +422,62 @@
         @if (d.hasPatch && (d.state.status === 'completed' || d.state.status === 'stopped')) {
           <div class="row"><a [href]="'/api/runs/' + d.state.runId + '/patch'">Download all changes (patch)</a></div>
         }
-      </section>
+      </pui-lib-card>
+
+      @if (shotSteps().length) {
+        <pui-lib-card [customCss]="css" class="card">
+          <h2>Screenshots <pui-lib-badge size="sm" [dot]="true" color="info">{{ shotCount() }} pages</pui-lib-badge></h2>
+          <p class="muted">Every page the pod photographed, step by step: how it looked before, and after the step. Click a picture to enlarge it.</p>
+          <pui-lib-tabs [customCss]="css" variant="pill" size="sm" [panel]="false" [tabs]="shotSteps()" [activeTab]="shotKey()" (tabChange)="shotTab.set($event.id)"></pui-lib-tabs>
+          @for (p of shotPages(); track p.route) {
+            <h3 class="shot-route"><code>{{ p.route }}</code>
+              @if (p.changedPercent !== undefined) { <span class="muted">{{ p.changedPercent }}% of pixels changed</span> }
+              @if (p.blank) { <pui-lib-badge size="sm" [dot]="true" color="warning">blank page</pui-lib-badge> }
+            </h3>
+            <div class="shots">
+              @if (p.before) { <figure><figcaption>Before</figcaption><img [src]="shot(p.before)" [alt]="'Before, ' + p.route" loading="lazy" (click)="zoom.set({ src: shot(p.before), title: 'Before: ' + p.route })"></figure> }
+              <figure><figcaption>After</figcaption><img [src]="shot(p.image, shotKey())" [alt]="'After, ' + p.route" loading="lazy" (click)="zoom.set({ src: shot(p.image, shotKey()), title: 'After: ' + p.route })"></figure>
+            </div>
+          }
+        </pui-lib-card>
+      }
 
       @if (log()) {
-        <section class="card">
+        <pui-lib-card [customCss]="css" class="card">
           <h2>Live output</h2>
           @if (d.state.status === 'running' && now()) { <p class="muted">Running now: <code>{{ now() }}</code></p> }
           <pre id="livelog" class="log">{{ log() }}</pre>
           <p class="muted"><a [href]="'/api/runs/' + d.state.runId + '/live.log'">Download the full log</a></p>
-        </section>
+        </pui-lib-card>
       }
 
       @if (d.dependencies; as dep) {
-        <section class="card">
+        <pui-lib-card [customCss]="css" class="card">
           <h2>Dependency report</h2>
           @if (dep.note) { <p>{{ dep.note }}</p> }
-          <table>
-            <tr><th>Package</th><th>Library needs</th><th>App has</th><th>Status</th></tr>
-            @for (c of dep.compatibility; track c.package) { <tr><td>{{ c.package }}</td><td>{{ c.required }}</td><td>{{ c.declared || '-' }}</td><td>{{ c.status }}</td></tr> }
-          </table>
+          <pui-lib-table [columns]="depColumns" [data]="depTable()"></pui-lib-table>
           <details><summary>Vulnerability scan: {{ dep.audit.status }} ({{ dep.audit.findings?.length ?? 0 }} findings)</summary>
             @if (dep.audit.reason) { <p>{{ dep.audit.reason }}</p> }
             <table>@for (f of dep.audit.findings ?? []; track f.package) { <tr><td>{{ f.severity }}</td><td>{{ f.package }}</td><td>{{ f.suggestion }}</td></tr> }</table>
           </details>
-        </section>
+        </pui-lib-card>
       }
 
       @if (d.state.coverage; as cov) {
-        <section class="card">
-          <h2>Migration status by file <span class="pill passed">{{ cov.percent }}% on the library</span></h2>
-          <div class="bar" role="progressbar" [attr.aria-valuenow]="cov.percent" aria-valuemin="0" aria-valuemax="100" [attr.aria-label]="cov.percent + ' percent of elements on the library'"><span [style.width.%]="cov.percent"></span></div>
+        <pui-lib-card [customCss]="css" class="card">
+          <h2>Migration status by file <pui-lib-badge size="sm" [dot]="true" color="success">{{ cov.percent }}% on the library</pui-lib-badge></h2>
+          <pui-lib-upload-progress [customCss]="working() ? barBusyCss : barCss" label="Elements on the library" [progress]="cov.percent"></pui-lib-upload-progress>
           <p class="muted">{{ cov.done }} of {{ cov.total }} elements are library components, {{ cov.total - cov.done }} are not yet. Counted from the code after every approved step.</p>
           <table>
             <tr><th>File</th><th class="tight">Status</th><th class="tight">Migrated</th><th class="todo">Still to do</th></tr>
             @for (f of files(); track f.file) {
               <tr>
                 <td><code>{{ f.file }}</code></td>
-                <td><span class="pill" [class]="'pill ' + f.tone">{{ f.label }}</span></td>
+                <td><pui-lib-badge size="sm" [dot]="true" [color]="tone(f.tone)">{{ f.label }}</pui-lib-badge></td>
                 <td class="tight">{{ f.done }} of {{ f.done + f.pending }}</td>
                 <td>
                   @if (f.items.length) {
-                    <details>
-                      <summary>{{ f.pending }} left</summary>
+                    <details><summary>{{ f.pending }} left</summary>
                       @if (canRetry()) { <pui-lib-button variant="tertiary-outline" [disabled]="sending()" (buttonClick)="act('remaining', { files: [f.file] })">Try again</pui-lib-button> }
                       <ul class="left">@for (i of f.items; track i.element) { <li>{{ i.count }} × <strong>{{ i.element }}</strong> → {{ i.replacement }}<br><span class="muted">line {{ i.lines.join(', ') }} · {{ i.reason || 'not migrated yet' }}</span></li> }</ul>
                     </details>
@@ -279,34 +487,33 @@
             }
           </table>
           @if (cov.unsupported?.length) {
-            <details>
-              <summary>No library equivalent: {{ cov.unsupported.length }} kind(s), left as they are and not counted above</summary>
+            <details><summary>No library equivalent: {{ cov.unsupported.length }} kind(s), left as they are and not counted above</summary>
               <ul class="left">@for (u of cov.unsupported; track u.element) { <li>{{ u.count }} × <strong>{{ u.element }}</strong><br><span class="muted">{{ u.files.join(', ') }}</span></li> }</ul>
             </details>
           }
           <p class="muted">Press Start at the top to finish what is left in this run: migrated elements are never redone, and an unchanged file the AI agent already reviewed is not sent to it again. New or edited files are picked up.</p>
-        </section>
+        </pui-lib-card>
       }
 
       @if (d.manifest; as m) {
-        <section class="card">
+        <pui-lib-card [customCss]="css" class="card">
           <h2>Component inventory <span class="muted">(as found at the start)</span></h2>
           <p>{{ m.totals.elements }} elements in {{ m.filesScanned }} templates, {{ m.totals.unmatched }} with no library match.</p>
           @for (i of m.items; track i.element) {
-            <details>
-              <summary><strong>{{ i.element }}</strong>: {{ i.count }} uses in {{ i.files }} files → {{ i.replacement || 'no match' }}</summary>
+            <details><summary><strong>{{ i.element }}</strong>: {{ i.count }} uses in {{ i.files }} files → {{ i.replacement || 'no match' }}</summary>
               <table>@for (u of i.usages; track $index) { <tr><td><code>{{ u.file }}:{{ u.line }}</code></td><td>{{ u.bindings.join(' ') }}</td></tr> }</table>
             </details>
           }
           @for (e of m.parseErrors; track $index) { <p class="error">Could not read {{ e.file }}: {{ e.message }}</p> }
-        </section>
+        </pui-lib-card>
       }
 
-      <section class="card">
+      <pui-lib-card [customCss]="css" class="card">
         <details><summary>Audit log</summary>
-          <table>@for (a of d.audit; track $index) { <tr><td>{{ a.at }}</td><td>{{ a.event }}</td><td>{{ a.step || a.gate }}</td><td>{{ a.by }}</td></tr> }</table>
+          <pui-lib-table [columns]="auditColumns" [data]="auditTable()"></pui-lib-table>
         </details>
-      </section>
+      </pui-lib-card>
+    }
     }
   </main>
 </div>
@@ -317,3 +524,9 @@
   message="The run history, screenshots, patch and roll back are removed for good."
   description="Your app folders and the changes already made in them stay as they are."
   (confirmed)="deleteRuns()" (cancelled)="confirmDelete.set([])" (closed)="confirmDelete.set([])"></pui-lib-confirm-dialog>
+
+<app-help [open]="help()" (closed)="help.set(false)"></app-help>
+
+<pui-lib-modal [open]="!!zoom()" [title]="zoom()?.title ?? ''" size="lg" (closed)="zoom.set(null)">
+  @if (zoom(); as z) { <img [src]="z.src" [alt]="z.title" style="width: 100%; display: block;"> }
+</pui-lib-modal>

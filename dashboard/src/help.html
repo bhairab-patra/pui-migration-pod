@@ -1,0 +1,141 @@
+<pui-lib-side-panel [customCss]="css" [open]="open()" sideName="How the pod works" size="lg" (closed)="closed.emit()">
+  <pui-lib-tabs [customCss]="css" variant="pill" size="sm" [panel]="false" [tabs]="tabs" [activeTab]="tab()" (tabChange)="tab.set($event.id)"></pui-lib-tabs>
+
+  <div class="help">
+    @switch (tab()) {
+
+      @case ('how') {
+        <p class="lead">The pod moves your app to the platform UI library <strong>one small step at a time</strong>. Nothing reaches your folder until you approve it.</p>
+        <h3>What happens in every step</h3>
+        <ol class="flow">
+          <li><strong>Apply.</strong> The change is made on a private copy of your app (<code>work/&lt;run&gt;</code>), never on your folder.</li>
+          <li><strong>Check.</strong> The app is built and its pages are photographed. A failed build, a blank page or a new console error means the step is rolled back on its own.</li>
+          <li><strong>Repair.</strong> If the check fails and the AI agent is allowed, it gets one chance to fix its own change.</li>
+          <li><strong>You review.</strong> You see the code changes, what was left unchanged and why, and before/after screenshots.</li>
+          <li><strong>You decide.</strong>&ngsp;<em>Approve</em> writes the files into your folder. <em>Reject</em> throws the step away.</li>
+        </ol>
+        <h3>Two workers</h3>
+        <table>
+          <tr><th>Rule-based codemod</th><td>Fast and free. Converts what it is sure about (buttons, inputs, icons, and so on). Your code never leaves your computer.</td></tr>
+          <tr><th>AI agent <span class="muted">(optional)</span></th><td>Only gets what the codemod left: the app shell, loaders, dialogs, tables, odd cases. Your template and component code is sent to the AI provider, so you switch it on per run.</td></tr>
+        </table>
+        <p class="note">The pod never creates a git branch, never commits and never pushes. Approved changes appear in <code>git status</code> for you to review and commit.</p>
+      }
+
+      @case ('steps') {
+        <p class="lead">The steps always run in this order. The first four get the app ready; the rest change it.</p>
+        <ol class="flow">
+          <li><strong>Copy the app.</strong> A private working copy, including files you have not committed.</li>
+          <li><strong>Detect technology.</strong> Angular, React or plain HTML, and its version.</li>
+          <li><strong>Check dependencies and scan the UI.</strong> What the library needs, known vulnerable packages, and an inventory of every UI element found.</li>
+          <li><strong>Install and take baseline.</strong> The app is installed, built and photographed as it is now. It must build before anything changes, so every later step can be compared with it.</li>
+          <li><strong>Upgrade Angular</strong>&ngsp;<span class="muted">(off by default)</span>. One version at a time, each one reviewed. Turn it on with <code>POD_ENABLE_STEPS=prepare,cleanup,upgrade</code>.</li>
+          <li><strong>Add the UI library.</strong> Installs the package and the styles, then verifies the app still builds.</li>
+          <li><strong>App shell.</strong> Header, side bar and nav bar are analysed together and become one <code>pui-lib-app-shell</code>, the entry point of the app.</li>
+          <li><strong>Icons.</strong> Material, Font Awesome and Bootstrap icons become <code>pui-lib-icon</code>. An icon the library does not have is listed by name, never guessed. No AI tokens.</li>
+          <li><strong>Breadcrumb and loaders.</strong> Become <code>pui-lib-breadcrumb</code> and <code>pui-lib-spinner</code>, with the same show/hide condition as before.</li>
+          <li><strong>Components, one at a time.</strong> Dialogs first (confirmations, errors, forms), then everything else, tables last. Each table is analysed first (sorting, paging, selection, editing, row actions) and gets the table type that fits.</li>
+          <li><strong>Dead code and format.</strong> Removes code that the migration made unused and formats the changed files. No AI tokens, always reviewed.</li>
+        </ol>
+      }
+
+      @case ('again') {
+        <p class="lead">You can stop, change your app, and run again. The pod only does what is left.</p>
+        <h3>Typical scenarios</h3>
+        <table class="cases">
+          <tr><th>You pressed <strong>Stop</strong>, changed some UI, then pressed <strong>Start</strong></th>
+            <td>The same run goes on. It reads your folder again, so new and edited files are included. Elements already on the library are never converted twice. Steps you approved stay.</td></tr>
+          <tr><th>You pressed <strong>Pause</strong></th>
+            <td>Nothing new starts. A command that is already running finishes first. <strong>Start</strong> continues from the same place.</td></tr>
+          <tr><th>You pressed <strong>Stop</strong> in the middle of a step</th>
+            <td>The unfinished step is undone. Approved steps stay in your folder.</td></tr>
+          <tr><th>A step fails (build breaks, blank page)</th>
+            <td>It is rolled back and nothing from it is kept. Read the reason, then <strong>Run again</strong> on that step, or skip it.</td></tr>
+          <tr><th>You rejected a step</th>
+            <td>It is dropped. Use <strong>Run again</strong> on that step to ask for a new attempt.</td></tr>
+          <tr><th>You edited a file <em>while</em> the run was going</th>
+            <td>The pod does not overwrite it. It is listed as "not written" so you can merge it using the patch.</td></tr>
+          <tr><th>A file was left by the AI agent</th>
+            <td><strong>Try again</strong> on that file asks the agent once more. A file the agent already reviewed and that has not changed is not sent again, which saves tokens.</td></tr>
+          <tr><th>You started a <em>new</em> migration on the same app</th>
+            <td>It copies your folder as it is now and only converts what is still not on the library. Work already done is not repeated.</td></tr>
+          <tr><th>You want to undo a step</th>
+            <td><strong>Roll back</strong> on the step removes it from the run and from your folder.</td></tr>
+        </table>
+      }
+
+      @case ('generate') {
+        <p class="lead">Describe a screen, and the pod writes it with platform UI library components. The library is attached to the project by default.</p>
+        <h3>What you fill in</h3>
+        <table>
+          <tr><th>Folder location</th><td>Where the project is, or where a new one should be created. <strong>Browse…</strong> opens a folder picker.</td></tr>
+          <tr><th>Technology</th><td>Angular, React (Vite) or plain HTML.</td></tr>
+          <tr><th>Project name</th><td>Used to create a new project. Leave it empty when the folder itself is the project.</td></tr>
+          <tr><th>What do you want?</th><td>One box: what the screen shows and does, and your acceptance criteria. The pod checks its work against it and lists where each point is met.</td></tr>
+          <tr><th>Screenshots</th><td>Optional. Attach a mockup or a screenshot (up to 4) and the AI agent matches it with library components.</td></tr>
+        </table>
+        <h3>Need more later? Same task</h3>
+        <p>When a generation is done, use <strong>Change this UI</strong> on the same page: describe what to add, change or remove (and attach screenshots). The folder, project and library are reused, only Generate and Build run again, on top of what is already there. Retry on the latest request undoes only that request. Undo removes the whole task.</p>
+        <h3>What the pod does</h3>
+        <ol class="flow">
+          <li><strong>Existing project?</strong> It is used as it is and the screen is added to it. If the folder has no project, a new one is created (Angular CLI, Vite or a plain page).</li>
+          <li><strong>Attach the library.</strong> Only if it is not attached yet: the package and its styles.</li>
+          <li><strong>Write the screen.</strong> The AI agent sees your prompt, your criteria, the project's file list and its main files. It may use library components only, and every tag and import is checked against the catalog.</li>
+          <li><strong>Build and check.</strong> The project is built. If it fails, the AI agent reads the error, names the cause, fixes the files (even an existing file the error points at, after a copy is kept) and the build runs again, up to three times. Its analysis is listed in the notes. If it cannot fix it, you see the last error and can Undo.</li>
+        </ol>
+        <p class="note">Every file written is listed. Changed files are copied first, so <strong>Undo everything it wrote</strong> puts the project back. The project and library setup stay. This feature needs the AI agent.</p>
+      }
+
+      @case ('ai') {
+        <p class="lead">The AI agent is a helper for what rules cannot do. It is always optional.</p>
+        <h3>When it is used</h3>
+        <ul>
+          <li>Elements the codemod skipped, and the app shell, loaders, breadcrumb, dialogs and tables.</li>
+          <li>Repairing its own change when the build or page check fails.</li>
+        </ul>
+        <h3>How it works inside</h3>
+        <ol class="flow">
+          <li><strong>One request per component.</strong> It gets only that component's template and code, the matching library components, and a table analysis when there is a table.</li>
+          <li><strong>Small answers.</strong> It returns changes (a snippet and its replacement), not whole files. That is cheaper, faster, and big files no longer hit the output limit.</li>
+          <li><strong>Checked before use.</strong> The result must contain the library tag and import. Unknown tags, secrets and risky code are refused. If nothing usable comes back, nothing is kept.</li>
+          <li><strong>Built and photographed</strong> like every other step, then shown to you.</li>
+        </ol>
+        <h3>Cost control</h3>
+        <ul>
+          <li>Several components are prepared at once, ahead of their step (default 4).</li>
+          <li>Each <strong>Start</strong> has a token budget (default 800,000). The tokens used are shown at the top of the run.</li>
+          <li>Unchanged files the agent already reviewed are not sent again.</li>
+        </ul>
+        <p class="note">Tick <strong>Allow the AI agent</strong> only for apps whose code you may send to the provider. If it is off, the codemod still runs and the rest is listed for you.</p>
+      }
+
+      @case ('limits') {
+        <p class="lead">The checks are strong, but they are not a full test. Here is what to check yourself.</p>
+        <h3>What the checks prove</h3>
+        <ul>
+          <li>The app still builds, no page turns blank, and no new console errors appear.</li>
+        </ul>
+        <h3>What they do not prove</h3>
+        <ul>
+          <li><strong>Clicks and logic.</strong> Screenshots cannot show that every button still works. Click through the main pages before you merge.</li>
+          <li><strong>Pages needing a back end or sign-in.</strong> External requests are blocked while photographing, so those pages show little.</li>
+          <li><strong>Tests.</strong> Unit and end-to-end tests are not run or updated.</li>
+        </ul>
+        <h3>What is left for you, on purpose</h3>
+        <ul>
+          <li>Icons with a dynamic name, or that the library does not have, are listed, not guessed.</li>
+          <li>The icon size can differ, because the library icon defaults to 20 px.</li>
+          <li>Elements with no library equivalent (for example a slider or a stepper) are listed on the page.</li>
+          <li>Tables whose cells the library table cannot draw change shape: check those by eye.</li>
+        </ul>
+        <h3>Before you finish</h3>
+        <ol class="flow">
+          <li>Read each step's left-over list.</li>
+          <li>Press <strong>Check my folder</strong>: it installs the packages and builds your real folder.</li>
+          <li>Run the app and click through its main pages.</li>
+          <li>Review <code>git status</code>, then commit.</li>
+        </ol>
+      }
+    }
+  </div>
+</pui-lib-side-panel>

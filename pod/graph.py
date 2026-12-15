@@ -25,8 +25,8 @@ TABLES = {"table", "mat-table", "p-table", "nz-table", "ag-grid-angular"}
 
 def enabled(step: str) -> bool:
     """'prepare' (install and take a baseline) runs; 'upgrade' (Angular) is turned off for now.
-    POD_ENABLE_STEPS=prepare,upgrade in .env turns the upgrade on as well."""
-    return step in [s.strip() for s in os.environ.get("POD_ENABLE_STEPS", "prepare").split(",")]
+    'cleanup' (dead code and format) runs at the end. POD_ENABLE_STEPS=prepare,cleanup,upgrade in .env turns the upgrade on too."""
+    return step in [s.strip() for s in os.environ.get("POD_ENABLE_STEPS", "prepare,cleanup").split(",")]
 
 
 class RunState(TypedDict, total=False):
@@ -246,8 +246,9 @@ def _plan(state: RunState):
     elif framework == "angular":
         steps = [f"Install {setup.LIBRARY}@{version} with npm and set up its styles",
                  "Migrate the app shell (header, menu, layout): the entry point comes first",
-                 "Update the loaders (spinners) and every icon to the platform UI spinner and icons",
-                 "Migrate the other components one by one, template and TypeScript together"]
+                 "Update every icon, the breadcrumb and the loaders to the platform UI icons, breadcrumb and spinner",
+                 "Migrate the other components one by one (dialogs first, tables last: each table is analysed first)",
+                 "Remove the dead code this made unused and format the changed files"]
     answer = _gate(state, "plan", "Choose what to migrate", options=options, hops=hops, steps=steps,
                    canMigrate=True, note=note, agent=web.AGENTS[framework],
                    next=("install packages, build the app as it is now and take screenshots. This can take several minutes."
@@ -359,7 +360,7 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
             _record(state, key, "skipped", title=title, summary="nothing could be changed automatically; see the skipped list")
         return {}
 
-    if state.get("auto_approve") and key.startswith("migrate-") and key not in (SHELL_KEY, LOADERS_KEY):
+    if state.get("auto_approve") and key.startswith("migrate-") and key not in REVIEWED_ALWAYS:
         answer = {"approved": True, "by": "approve-all"}
         store.audit(state["run_id"], "auto_approved", step=key)
     else:
@@ -393,6 +394,8 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
 
 def _summary(step: dict) -> str:
     details = step["details"]
+    if details.get("summary"):
+        return details["summary"]
     if "converted" in details:
         return f"{details['converted']} converted" + (f", {details['left']} kept (see why in the inventory)" if details["left"] else "")
     if "aiNotes" in details and not details.get("replaced"):
@@ -518,6 +521,11 @@ def _loader_files(app: Path) -> list[str]:
     return _common_files(app, AI_COMMON[LOADERS])
 
 
+def _shell_info(state) -> dict | None:
+    info = store.run_node("shell.mjs", stdin=store.dumps({"app": str(_app(state))}))
+    return info if info.get("found") and not info.get("migrated") else None
+
+
 # Elements that belong to the layout: the app shell step replaces them, not a component step.
 LAYOUT_ELEMENTS = {"header", "nav", "aside", "class:sidebar", "footer"}
 
@@ -617,6 +625,9 @@ def _plan_components(state) -> list[dict]:
             continue  # nothing new here since the last run: not sent to the AI agent again
         found.append({"key": _component_key(path), "path": path, "title": f"Migrate {Path(path).stem} ({Path(path).parent.as_posix()})",
                       "replaced": max(codemod, len(items)), "left": 0, "codemod": codemod})
+    if enabled("cleanup") and found:
+        found.append({"key": CLEANUP_KEY, "path": CLEANUP, "common": "cleanup", "replaced": 0, "left": 0, "codemod": 1,
+                      "title": "Remove dead code and format the code"})
     return found
 
 
@@ -649,30 +660,61 @@ def _migrate_shell(state: RunState, info: dict, catalog: dict) -> dict:
     return _change(state, SHELL_KEY, info["title"], "feat(ui): migrate the app shell to the platform UI library", work)
 
 
+def _cleanup(state: RunState, info: dict, catalog: dict) -> dict:
+    """The dead code agent: remove what the migration made unused, then format what it changed. No AI tokens."""
+    repo, app_dir = Path(state["repo"]), state["profile"]["appDir"].strip("./\\")
+    base = store.read_json(_dir(state) / "state.json")["base"]
+    relative = ["--relative=" + app_dir] if app_dir else []
+    changed = [p for p in shell.git(repo, "diff", "--name-only", *relative, base, "HEAD").split("\n")
+               if p and p.endswith((".ts", ".html", ".scss", ".css"))]
+    before = {}
+    for name in changed:
+        blob = apply._blob(repo, base, f"{app_dir}/{name}" if app_dir else name)
+        if blob is not None and name.endswith((".html", ".ts")):
+            before[name] = blob.decode("utf-8", errors="ignore").replace("\r\n", "\n")
+    library = {c["name"]: c["selector"] for c in catalog["components"]}
+
+    def work():
+        report = store.run_node("cleanup.mjs", stdin=store.dumps(
+            {"app": str(_app(state)), "files": changed, "before": before, "library": library, "format": True}))
+        notes = ([f"removed file {f}" for f in report["removedFiles"]] + [f"removed {i}" for i in report["removedImports"]]
+                 + [f"removed unused {m}" for m in report["removedMembers"]] + [f"formatted {f}" for f in report["formatted"]]
+                 + ([report["note"]] if report["note"] else []))
+        for line in notes[:12]:
+            shell.say("Dead code agent: " + line)
+        summary = (f"{len(report['removedFiles'])} files, {len(report['removedImports'])} imports and {len(report['removedMembers'])} "
+                   f"members removed; {len(report['formatted'])} files formatted")
+        return {"aiNotes": notes, "replaced": report["removedFiles"], "skipped": [], "summary": summary}
+    return _change(state, CLEANUP_KEY, info["title"], "chore: remove dead code and format the migrated files", work)
+
+
 def _migrate_common(state: RunState, info: dict, catalog: dict) -> dict:
-    """The steps every app needs right after the app shell: loading indicators, then icons."""
+    """The steps every app needs after the app shell: icons, the breadcrumb, loading indicators; dead code at the end."""
+    if info["path"] == CLEANUP:
+        return _cleanup(state, info, catalog)
     if info["path"] == ICONS:
         def icons():
             report = _run_codemod({**state, "types": []}, icons=True)
             report.update(converted=len(report["replaced"]), left=len(report["skipped"]))
             return report
         return _change(state, ICONS_KEY, info["title"], "feat(ui): migrate icons to the platform UI library", icons)
+    spec = AI_COMMON[info["path"]]
     usable, why = llm.available()
     if not (state.get("allow_ai") and usable):
         reason = "the AI agent is off for this run" if not state.get("allow_ai") else f"the AI agent is not ready ({why})"
-        _record(state, LOADERS_KEY, "skipped", title=info["title"],
-                summary=f"not migrated: {reason}. Loading indicators differ in every app, so turn on the AI agent and run again.")
+        _record(state, spec["key"], "skipped", title=info["title"],
+                summary=f"not migrated: {reason}. This part differs in every app, so turn on the AI agent and run again.")
         return {}
 
-    def loaders():
+    def ask():
         files = [f for f in info["files"] if (_app(state) / f).is_file()]
-        notes = llm.migrate_loaders(_app(state), files, catalog)
+        notes = llm.migrate_common(getattr(llm, spec["rules"]), _app(state), files, catalog, spec["focus"])
         text = "".join((_app(state) / f).read_text(encoding="utf-8", errors="ignore") for f in files)
-        if "pui-lib-spinner" not in text or "SpinnerComponent" not in text:
-            raise RuntimeError("The AI agent did not produce a library spinner (the template must use pui-lib-spinner and its "
-                               "TypeScript must import SpinnerComponent). Nothing was kept.")
+        if spec["marker"] not in text or spec["component"] not in text:
+            raise RuntimeError(f"The AI agent did not produce {spec['marker']} (the template must use it and its TypeScript "
+                               f"must import {spec['component']}). Nothing was kept.")
         return {"aiNotes": notes, "replaced": files, "skipped": []}
-    return _change(state, LOADERS_KEY, info["title"], "feat(ui): migrate loaders to the platform UI library", loaders)
+    return _change(state, spec["key"], info["title"], f"feat(ui): {info['title'].lower()}", ask)
 
 
 def _dialog_callers(app: Path, component: str, items: list[dict]) -> list[str]:
@@ -815,6 +857,8 @@ def replan(state: dict, files: list[str] | None) -> dict:
         shell_files = set((_shell_info(state) or {}).get("files") or []) if not web.is_web(framework) else set()
         found = [c for c in found if c["path"] in names or (c.get("shell") and shell_files & set(files))
                  or (c.get("common") and set(c.get("files") or []) & set(files))]
+    if all(c.get("common") == "cleanup" for c in found):
+        found = []  # only the clean-up is left: with no new work before it there is nothing new for it to clean
     waiting = 0
     if not (state.get("allow_ai") and llm.available()[0]):  # only queue what the rule-based codemod can still do
         waiting = sum(1 for c in found if not c.get("codemod"))

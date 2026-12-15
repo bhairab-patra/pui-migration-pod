@@ -1,7 +1,9 @@
+import { barBusyCss, barCss, contentCss, equalCenterCss, equalCss } from './content-css';
+import { Help } from './help';
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, signal, provideZonelessChangeDetection } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { ButtonComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiInputComponent } from '@solifi/platform-ui-lib';
+import { BadgeComponent, ButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, ModalComponent, FileUploadButtonComponent, PuiSelectComponent, PuiTextareaComponent, PuiTableComponent, PuiTabsComponent, SpinnerComponent, TableColumn, TabItem, UploadProgressComponent } from '@solifi/platform-ui-lib';
 
 const STEP_NAMES: Record<string, string> = {
   'switch-library': 'Switch library',
@@ -11,10 +13,44 @@ const STEP_NAMES: Record<string, string> = {
 
 @Component({
   selector: 'app-root',
-  imports: [ButtonComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiInputComponent, DecimalPipe],
+  imports: [PuiSelectComponent, PuiTextareaComponent, FileUploadButtonComponent, ModalComponent, PuiTabsComponent, Help, BadgeComponent, ButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, PuiTableComponent, SpinnerComponent, UploadProgressComponent, DecimalPipe],
   templateUrl: './app.html',
 })
 class App {
+  readonly barCss = barCss;
+  readonly barBusyCss = barBusyCss;
+  /** The run is doing something right now (not paused, not waiting for a person). */
+  readonly working = computed(() => this.data()?.state.status === 'running' && !this.data()?.state.paused);
+  readonly formCss = contentCss + equalCss;
+  readonly emptyCss = contentCss + equalCenterCss;
+  readonly css = contentCss;  // goes into every library card through [customCss]
+  readonly help = signal(false);
+  // ---- New UI generate
+  readonly mode = signal<'migrate' | 'generate'>('migrate');
+  readonly gens = signal<any[]>([]);
+  readonly gen = signal<any>(null);
+  readonly genCreating = signal(false);
+  readonly genForm = signal({ folder: '', tech: 'angular', name: '', prompt: '' });
+  readonly formImages = signal<{ name: string; data: string }[]>([]);
+  readonly followImages = signal<{ name: string; data: string }[]>([]);
+  readonly followText = signal('');
+  readonly plan = signal<any>(null);
+  readonly techOptions = [{ label: 'Angular', value: 'angular' }, { label: 'React (Vite)', value: 'react' }, { label: 'Plain HTML', value: 'html' }];
+  readonly navTabs = computed<TabItem[]>(() => [{ id: 'migrate', label: 'Migrations', badge: this.runs().length },
+    { id: 'generate', label: 'Generated UIs', badge: this.gens().length }]);
+  readonly genSteps = computed(() => Object.entries<any>(this.gen()?.steps ?? {}).map(([key, s]) => ({ key, ...s })));
+  readonly genPercent = computed(() => {
+    const g = this.gen();
+    if (!g) return 0;
+    const done = this.genSteps().filter((s) => s.status === 'passed').length;
+    return g.status === 'completed' ? 100 : Math.round((done / Math.max(1, this.genSteps().length)) * 100);
+  });
+  readonly genWorking = computed(() => this.gen()?.status === 'running');
+  readonly genHasFiles = computed(() => !!(this.gen()?.result?.created?.length || this.gen()?.result?.modified?.length));
+  private planTimer: any;
+  private genSeen = '';
+  name(path: string) { return (path ?? '').split(/[\\/]/).filter(Boolean).pop() ?? ''; }
+  readonly loaded = signal(false);  // true once the first answer from the pod has been shown
   readonly env = signal<any>(null);
   readonly runs = signal<any[]>([]);
   readonly confirmDelete = signal<string[]>([]);  // the runs waiting for a yes in the popup
@@ -107,6 +143,35 @@ class App {
     return gate?.step ? this.data().changes[gate.step] : null;
   });
   readonly skippable = computed(() => /^(upgrade|library|migrate)/.test(this.data()?.state.current ?? ''));
+  /** Every step that took screenshots, for the Screenshots card. */
+  readonly shotSteps = computed<TabItem[]>(() => {
+    const titles = new Map<string, string>(this.rows().map((r: any) => [r.key, r.title]));
+    return Object.entries<any>(this.data()?.changes ?? {}).filter(([, c]) => c?.verification?.pages?.length)
+      .map(([key, c]) => ({ id: key, label: titles.get(key) ?? this.title(key), badge: c.verification.pages.length }));
+  });
+  readonly shotTab = signal('');
+  readonly shotKey = computed(() => { const s = this.shotSteps(); return s.some((x) => x.id === this.shotTab()) ? this.shotTab() : (s[s.length - 1]?.id ?? ''); });
+  readonly shotPages = computed<any[]>(() => this.data()?.changes?.[this.shotKey()]?.verification?.pages ?? []);
+  readonly shotCount = computed(() => this.shotSteps().reduce((n, s) => n + Number(s.badge ?? 0), 0));
+  readonly zoom = signal<{ src: string; title: string } | null>(null);
+  shot(file: string, step?: string) { return `/api/runs/${this.data().state.runId}/shots/${step ? step + '/' : ''}${file}`; }
+  /** The badge colour for a status word. */
+  tone(status?: string): 'success' | 'warning' | 'danger' | 'info' {
+    if (['passed', 'committed', 'completed', 'ready'].includes(status ?? '')) return 'success';
+    if (['failed', 'rolled_back', 'rejected', 'reverted'].includes(status ?? '')) return 'danger';
+    if (['waiting', 'running', 'interrupted'].includes(status ?? '')) return 'warning';
+    return 'info';
+  }
+  readonly depColumns: TableColumn[] = [
+    { key: 'package', label: 'Package' }, { key: 'required', label: 'Library needs' },
+    { key: 'declared', label: 'App has' }, { key: 'status', label: 'Status' },
+  ];
+  /** Built once per change of the data, so the library table is not rebuilt on every check. */
+  readonly depTable = computed(() => (this.data()?.dependencies?.compatibility ?? []).map((c: any) => ({ ...c, declared: c.declared || '-' })));
+  readonly auditColumns: TableColumn[] = [
+    { key: 'at', label: 'When' }, { key: 'event', label: 'Event' }, { key: 'what', label: 'Step' }, { key: 'by', label: 'By' },
+  ];
+  readonly auditTable = computed(() => (this.data()?.audit ?? []).map((a: any) => ({ ...a, what: a.step || a.gate || '' })));
   needsAi(summary?: string): boolean { return (summary ?? '').includes('AI agent'); }
   readonly failedUpgrade = computed(() => this.data()?.state.status === 'failed' && /^upgrade-/.test(this.data()?.state.current ?? ''));
   readonly log = signal('');
@@ -115,6 +180,7 @@ class App {
     const command = [...lines].reverse().find((l) => l.includes('  $ '));
     return command ? command.slice(command.indexOf('$ ')) : '';
   });
+  private seen = '';
   private logFor = '';
   private logOffset = -1;
   private gateSeen = '';
@@ -131,9 +197,17 @@ class App {
     this.loading = true;
     try {
       if (!this.env()) this.env.set(await this.get('/api/environment'));
-      this.runs.set(await this.get('/api/runs'));
+      const list = await this.get('/api/runs');
+      if (JSON.stringify(list) !== JSON.stringify(this.runs())) this.runs.set(list);
+      try {  // an older pod without this feature simply has no list
+        const listed = await this.get('/api/generations');
+        if (JSON.stringify(listed) !== JSON.stringify(this.gens())) this.gens.set(listed);
+        const open = this.gen()?.runId;
+        if (open && !listed.some((g: any) => g.runId === open)) { this.gen.set(null); this.genSeen = ''; if (this.mode() === 'generate') this.genCreating.set(true); }
+        else if (open && this.mode() === 'generate' && !this.genCreating()) await this.loadGen(open);
+      } catch { /* the migrations still work */ }
       const shown = this.data()?.state.runId;
-      if (shown && !this.runs().some((r) => r.runId === shown)) this.data.set(null);  // deleted, here or in another tab
+      if (shown && !this.runs().some((r) => r.runId === shown)) { this.data.set(null); this.seen = ""; }  // deleted, here or in another tab
       const id = this.data()?.state.runId ?? this.runs()[0]?.runId;
       if (id && !this.creating()) await this.load(id);
       if (!id) this.creating.set(true);
@@ -141,12 +215,14 @@ class App {
       this.error.set('Cannot reach the pod. Is it still running? Start it with start-pod.cmd.');
     } finally {
       this.loading = false;
+      this.loaded.set(true);
     }
   }
 
   async pollLog() {
-    const id = this.data()?.state.runId;
-    if (!id || this.creating()) return;
+    const generating = this.mode() === 'generate';
+    const id = generating ? this.gen()?.runId : this.data()?.state.runId;
+    if (!id || (generating ? this.genCreating() : this.creating())) return;
     if (id !== this.logFor) {
       this.logFor = id;
       this.logOffset = -1;
@@ -176,7 +252,135 @@ class App {
     const key = gate ? `${id}:${gate.kind}` : '';
     if (gate?.kind === 'plan' && key !== this.gateSeen) this.selected.set(gate.options.map((o: any) => o.type));
     this.gateSeen = key;
+    const same = JSON.stringify(data);
+    if (same === this.seen) return;  // nothing changed: leave the page alone, so it does not flicker
+    this.seen = same;
     this.data.set(data);
+  }
+
+  setMode(mode: string) {
+    this.mode.set(mode === 'generate' ? 'generate' : 'migrate');
+    this.message.set('');
+    this.error.set('');
+    if (this.mode() === 'generate' && !this.gen()) {
+      if (this.gens().length) void this.openGen(this.gens()[0].runId); else this.genCreating.set(true);
+    }
+  }
+
+  openGenerate() {
+    this.mode.set('generate');
+    this.genCreating.set(true);
+    this.message.set('');
+    this.error.set('');
+  }
+
+  openMigrate() {
+    this.mode.set('migrate');
+    this.creating.set(true);
+  }
+
+  setG(name: string, value: string) {
+    this.genForm.update((f) => ({ ...f, [name]: value }));
+    if (name === 'prompt') return;
+    clearTimeout(this.planTimer);  // what will happen with this folder, shown a moment after typing stops
+    this.planTimer = setTimeout(() => this.inspect(), 400);
+  }
+
+  async inspect() {
+    const f = this.genForm();
+    if (!f.folder.trim()) { this.plan.set(null); return; }
+    try {
+      const response = await fetch('/api/generate/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pod': '1' }, body: JSON.stringify(f) });
+      this.plan.set(await response.json());
+    } catch { this.plan.set(null); }
+  }
+
+  async browse() {
+    const result = await this.post('/api/generate/pick-folder', {});
+    if (result?.folder) this.setG('folder', result.folder);
+  }
+
+  async generate() {
+    const result = await this.post('/api/generate', { ...this.genForm(), images: this.formImages() });
+    if (result) {
+      this.formImages.set([]);
+      await this.openGen(result.runId);
+    }
+  }
+
+  async openGen(id: string) {
+    this.mode.set('generate');
+    this.genCreating.set(false);
+    this.message.set('');
+    this.error.set('');
+    this.genSeen = '';
+    await this.loadGen(id);
+  }
+
+  private async loadGen(id: string) {
+    const data = await this.get(`/api/generations/${id}`);
+    const same = JSON.stringify(data);
+    if (same === this.genSeen && this.gen()?.runId === id) return;  // nothing changed: no redraw
+    this.genSeen = same;
+    this.gen.set(data);
+  }
+
+  async actGen(action: string) {
+    const id = this.gen().runId;
+    const result = await this.post(`/api/generations/${id}/${action}`, {});
+    if (result?.message) this.message.set(result.message);
+    await this.loadGen(id);
+  }
+
+  canRetryStep(index: number): boolean {
+    const g = this.gen();
+    if (!g || this.genWorking()) return false;
+    if ((g.requests?.length ?? 1) > 1 && index < 2) return false;  // the project is set up; only generate and build repeat
+    return this.genSteps().slice(0, index).every((s) => s.status === 'passed');  // an earlier stage must have passed
+  }
+
+  async retryStep(step: string) {
+    const id = this.gen().runId;
+    this.message.set('');
+    if (await this.post(`/api/generations/${id}/retry`, { step })) {
+      this.genSeen = '';
+      await this.loadGen(id);
+    }
+  }
+
+  async attach(files: FileList, where: 'form' | 'follow') {
+    const list = where === 'form' ? this.formImages : this.followImages;
+    const added: { name: string; data: string }[] = [];
+    for (const file of Array.from(files ?? [])) {
+      if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { this.error.set(`${file.name}: attach a PNG, JPG, WebP or GIF picture.`); continue; }
+      if (file.size > 4_000_000) { this.error.set(`${file.name} is larger than 4 MB. Use a smaller screenshot.`); continue; }
+      const data = await new Promise<string>((done) => { const reader = new FileReader(); reader.onload = () => done(String(reader.result)); reader.readAsDataURL(file); });
+      added.push({ name: file.name, data });
+    }
+    const all = [...list(), ...added];
+    if (all.length > 4) this.error.set('At most 4 pictures can be attached to one request.');
+    list.set(all.slice(0, 4));
+  }
+
+  unattach(index: number, where: 'form' | 'follow') {
+    (where === 'form' ? this.formImages : this.followImages).update((items) => items.filter((_, i) => i !== index));
+  }
+
+  async sendFollow() {
+    const id = this.gen().runId;
+    if (await this.post(`/api/generations/${id}/continue`, { prompt: this.followText(), images: this.followImages() })) {
+      this.followText.set('');
+      this.followImages.set([]);
+      this.genSeen = '';
+      await this.loadGen(id);
+    }
+  }
+
+  async deleteGen(id: string) {
+    if (await this.post(`/api/generations/${id}/delete`, {})) {
+      this.gens.set(this.gens().filter((g) => g.runId !== id));
+      if (this.gen()?.runId === id) { this.gen.set(null); this.genSeen = ''; this.genCreating.set(true); }
+    }
   }
 
   pick(id: string, on: boolean) {
@@ -201,7 +405,7 @@ class App {
     this.message.set(message);
     this.runs.set(await this.get('/api/runs'));
     if (!this.runs().some((r) => r.runId === this.data()?.state.runId)) {
-      this.data.set(null);
+      { this.data.set(null); this.seen = ""; }
       if (this.runs().length) await this.load(this.runs()[0].runId);
       else this.creating.set(true);
     }
@@ -266,4 +470,5 @@ class App {
   }
 }
 
+document.head.appendChild(Object.assign(document.createElement('style'), { textContent: contentCss }));  // the same rules for the page itself
 bootstrapApplication(App, { providers: [provideZonelessChangeDetection()] });
