@@ -2,7 +2,7 @@
   <div actions class="header-actions">
     @if (env()) { <pui-lib-badge size="sm" [dot]="true" [color]="env()?.ai.available ? 'success' : env()?.ai.detail ? 'danger' : 'info'" [attr.title]="env()?.ai.detail">AI agent: {{ env()?.ai.available ? 'ready' : 'not ready' }}</pui-lib-badge> }
     @if (loaded()) {
-      <pui-lib-button variant="secondary" (buttonClick)="openGenerate()">New UI generate</pui-lib-button>
+      @if (showGenerate) { <pui-lib-button variant="secondary" (buttonClick)="openGenerate()">New UI generate</pui-lib-button> }
       <pui-lib-button (buttonClick)="openMigrate()">New migration</pui-lib-button>
     }
   </div>
@@ -14,7 +14,9 @@
 
 <div class="layout" [class.start]="loaded() && mode() === 'migrate' && !runs().length">
   <nav aria-label="Runs">
+    @if (showGenerate) {
     <pui-lib-tabs [customCss]="css" class="nav-tabs" variant="pill" size="sm" [panel]="false" [tabs]="navTabs()" [activeTab]="mode()" (tabChange)="setMode($event.id)"></pui-lib-tabs>
+    }
     @if (mode() === 'migrate') {
     @if (selectable().length) {
       <div class="bulk">

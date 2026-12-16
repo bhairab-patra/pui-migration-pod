@@ -66,6 +66,10 @@ The **New UI generate** button (next to *New migration*) writes a new screen fro
 attached to the project. Fill in the folder (or **Browse…**), the technology (Angular, React with Vite, or plain HTML),
 the project name, the prompt and the acceptance criteria.
 
+- Existing code is protected. The AI agent is told to only add, never rewrite. After every answer the pod counts the old lines
+  that are gone from each existing file; if a file lost more than 15% (40% for a change request that asks to remove things),
+  the file is put back and the agent is asked again to add only. The notes show, per file, how many old lines were kept,
+  added and removed. Undo restores the originals.
 - If the folder already holds a project of that technology, it is used and the screen is added to it. If not, a new project is
   created (`ng new`, `create-vite`, or a plain `index.html`). A project of another technology is refused with the reason.
 - The library is attached when it is not yet (package, styles; for React and HTML the web components).

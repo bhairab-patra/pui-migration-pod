@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections import Counter
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -517,7 +518,12 @@ Never hard-code colours that a token covers.
 - Label every control, keep the screen keyboard friendly, and give empty and loading states where the criteria need them.
 - New files go in `files` (relative path and full content). Change existing files only when they were sent, using `changes`. \
 Do not touch package.json, angular.json, tsconfig or any config file.
-- Keep each file small and readable; split big screens into several components."""
+- Keep each file small and readable; split big screens into several components.
+- NEVER LOSE EXISTING WORK. Everything already in the project (pages, components, menus, routes, styles, logic, text) must \
+stay exactly as it is, unless the request names it and asks to change or remove it. Do not rewrite or reformat an existing \
+file: edit it only with `changes`, each one a small `find` snippet, adding the new part next to the old one (a new route \
+line, a new menu item, a new import). Never return an existing file whole in `files`. Never use `until` to replace a big \
+block of existing code. A screenshot shows what the NEW part should look like; it is not a reason to redo the old design."""
 
 ANGULAR_RULES = """This is an Angular project (standalone components, no NgModules). Use signals and the @if / @for control flow.
 Put the screen in src/app/features/<feature-name>/<feature-name>.ts, .html and .scss (templateUrl, styleUrl), as a standalone \
@@ -565,15 +571,30 @@ def _generate(run_id: str, target: Path, tech: str, requests: list[dict], catalo
                 sent.append(rel)
     sent = sent[:24]
     pictures = _load_images(run_id, requests[-1].get("images", []))
-    token = llm.IMAGES.set(pictures)
-    try:
-        edits = llm.ask_edits(_task(requests, tech, target.name, _tree(target), len(pictures)), target, sent, catalog, ["*"],
-                              _system(tech, target))
-    finally:
-        llm.IMAGES.reset(token)
+    limit = KEEP_FIRST if len(requests) == 1 else KEEP_LATER
+
+    def ask(extra: str = "") -> llm.Edits:
+        token = llm.IMAGES.set(pictures)
+        try:
+            return llm.ask_edits(_task(requests, tech, target.name, _tree(target), len(pictures)) + extra, target, sent, catalog,
+                                 ["*"], _system(tech, target))
+        finally:
+            llm.IMAGES.reset(token)
+
+    edits = ask()
     if not edits.files and not edits.changes:
         raise RuntimeError("The AI agent returned no files. " + " ".join(edits.notes)[:400])
-    _write(run_id, target, tech, sent, edits, touched)
+    reverted = _write(run_id, target, tech, sent, edits, touched, limit)
+    if reverted:
+        shell.say("The AI agent removed existing code; those files were put back. Asking again, to add only")
+        edits = ask("\nYour previous answer deleted most of the existing file(s) " + ", ".join(reverted) + ". That is not "
+                    "allowed: all existing code stays. Return only edits for these files, as small `changes` that add what the "
+                    "request needs next to the old code. Do not return any file whole.")
+        reverted = _write(run_id, target, tech, sent, edits, touched, limit)
+        touched["notes"] += [f"{r}: NOT changed. The AI agent kept deleting existing code, so the file was left as it was. "
+                             "Add the new part by hand, or ask for a smaller change." for r in reverted]
+    if not touched["created"] and not touched["modified"]:
+        raise RuntimeError("Nothing the AI agent returned could be written. " + "; ".join(touched["notes"])[:600])
     problems = _check(target, tech, catalog, touched["created"] + touched["modified"])
     if problems:
         shell.say("Library check found problems; asking the AI agent to fix them")
@@ -605,16 +626,65 @@ def _backup(run_id: str, target: Path, rel: str) -> None:
         saved.write_bytes((target / rel).read_bytes())
 
 
-def _write(run_id: str, target: Path, tech: str, sent: list[str], edits: llm.Edits, touched: dict) -> None:
+KEEP_FIRST, KEEP_LATER, KEEP_MIN = 0.15, 0.4, 8  # most of a file's lines that an edit may drop, and the smallest loss counted
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def _counts(text: str) -> Counter:
+    return Counter(line.strip() for line in text.splitlines() if line.strip())  # blank lines and indentation do not count
+
+
+def _lost(old: str, new: str) -> tuple[int, int, int]:
+    """(lines of the old text that are gone, lines added, lines in the old text)."""
+    a, b = _counts(old), _counts(new)
+    return sum((a - b).values()), sum((b - a).values()), sum(a.values())
+
+
+def _protect(target: Path, before: dict[str, bytes], limit: float) -> list[str]:
+    """Put back every file that lost more of its old lines than the limit allows. Returns the files put back."""
+    back = []
+    for rel, raw in before.items():
+        old = raw.decode("utf-8", "replace")
+        gone, _, total = _lost(old, _text(target / rel))
+        if old and gone >= KEEP_MIN and gone > limit * total:
+            (target / rel).write_bytes(raw)
+            shell.say(f"{rel}: the AI agent dropped {gone} of {total} existing lines; the file was put back")
+            back.append(rel)
+    return back
+
+
+def _summary(target: Path, before: dict[str, bytes], skip: list[str]) -> list[str]:
+    out = []
+    for rel, raw in before.items():
+        old = raw.decode("utf-8", "replace")
+        if rel in skip or not (target / rel).is_file():
+            continue
+        gone, added, total = _lost(old, _text(target / rel))
+        if gone or added:
+            out.append(f"{rel}: kept {total - gone} of {total} existing lines, added {added}, removed {gone}")
+    return out
+
+
+def _write(run_id: str, target: Path, tech: str, sent: list[str], edits: llm.Edits, touched: dict, limit: float = KEEP_FIRST) -> list[str]:
     """Write what the agent returned. New files are checked and written here; changes to existing files go through the
-    same guarded path the migration uses, after a copy of the original is kept."""
+    same guarded path the migration uses, after a copy of the original is kept. An existing file that loses too much of
+    its code is put back as it was, and returned."""
     notes = []
+    before = {rel: (target / rel).read_bytes() for rel in {c.path for c in edits.changes} | {f.path for f in edits.files}
+              if rel in sent and (target / rel).is_file()}
     existing = [f for f in edits.files if (target / f.path).is_file()]
     for rel in {c.path for c in edits.changes} | {f.path for f in existing}:
         if rel in sent and (target / rel).is_file():
             _backup(run_id, target, rel)
     changed = llm.apply(target, sent, llm.Edits(files=existing, changes=edits.changes, notes=[]))
+    reverted = _protect(target, before, limit)
+    notes += _summary(target, before, reverted)
     for rel in changed:
+        if rel in reverted:
+            continue
         if rel not in touched["modified"] and rel not in touched["created"]:
             touched["modified"].append(rel)
     for edit in edits.files:
@@ -634,9 +704,10 @@ def _write(run_id: str, target: Path, tech: str, sent: list[str], edits: llm.Edi
             touched["created"].append(rel)
             shell.say(f"wrote {rel}")
     touched["notes"] += notes
-    store.audit(run_id, "files_written", created=touched["created"], modified=touched["modified"])
-    if not touched["created"] and not touched["modified"]:
+    store.audit(run_id, "files_written", created=touched["created"], modified=touched["modified"], put_back=reverted)
+    if not reverted and not touched["created"] and not touched["modified"]:
         raise RuntimeError("Nothing the AI agent returned could be written. " + "; ".join(notes + edits.notes)[:600])
+    return reverted
 
 
 def _check(target: Path, tech: str, catalog: dict, files: list[str]) -> list[str]:
@@ -713,6 +784,9 @@ def _build(run_id: str, target: Path, tech: str, catalog: dict, touched: dict, l
         before = _digest(target, files)
         tried = ("\nEarlier attempts that did not fix it:\n" + "\n".join(f"- {h}" for h in touched["notes"][-3:])) if attempt > 1 else ""
         notes = llm.repair(target, files, output + tried, catalog, _system(tech, target), intro=FIX_INTRO)
+        kept = {f: before[f] for f in files if f in before and f not in touched["created"]}
+        for rel in _protect(target, kept, KEEP_LATER):  # a repair must not gut a file either
+            notes.append(f"{rel}: the repair dropped most of the file, so it was put back")
         moved = [f for f in files if (target / f).is_file() and before.get(f) != (target / f).read_bytes()]
         for rel in moved:
             if rel not in touched["created"] and rel not in touched["modified"]:

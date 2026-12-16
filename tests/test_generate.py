@@ -117,6 +117,45 @@ class Generate(unittest.TestCase):
         self.assertEqual((shop / "src/app/app.routes.ts").read_text(encoding="utf-8"), ROUTES)
         self.assertEqual(generate.get(run_id)["status"], "undone")
 
+    # ---- existing code is never thrown away
+    def test_existing_code_that_the_agent_deletes_is_put_back_and_asked_again(self):
+        shop = angular_project(self.parent)
+        routes = "import { Routes } from '@angular/router';\nexport const routes: Routes = [\n" + "".join(
+            f"  {{ path: 'page{i}', title: 'Page {i}' }},\n" for i in range(20)) + "];\n"
+        (shop / "src/app/app.routes.ts").write_text(routes, encoding="utf-8")
+        calls = []
+
+        def ask(task, app, paths, catalog, focus, system):
+            calls.append(task)
+            if len(calls) == 1:  # rewrites the whole routes file and loses the old pages
+                return answer(files=[llm.FileEdit(path="src/app/app.routes.ts", content="export const routes = [];\n"),
+                                     llm.FileEdit(path="src/app/features/orders/orders.html", content=PAGE_HTML),
+                                     llm.FileEdit(path="src/app/features/orders/orders.ts", content=PAGE_TS)])
+            return answer(changes=[llm.Change(path="src/app/app.routes.ts", find="  { path: 'page0', title: 'Page 0' },",
+                                              replace="  { path: 'page0', title: 'Page 0' },\n  { path: 'orders', title: 'Orders' },")])
+        run_id, state = self.run_it(self.parent, "shop", ask)
+        self.assertEqual(state["status"], "completed", state.get("error"))
+        self.assertEqual(len(calls), 2)
+        self.assertIn("deleted most of the existing", calls[1])
+        kept = (shop / "src/app/app.routes.ts").read_text(encoding="utf-8")
+        self.assertTrue(all(f"page{i}" in kept for i in range(20)))  # nothing old was lost
+        self.assertIn("'orders'", kept)
+        self.assertTrue(any("kept 23 of 23" in n and "added 1" in n for n in state["result"]["notes"]), state["result"]["notes"])
+
+    def test_a_file_the_agent_keeps_deleting_is_left_alone_and_reported(self):
+        shop = angular_project(self.parent)
+        routes = "export const routes = [\n" + "".join(f"  {{ path: 'p{i}' }},\n" for i in range(20)) + "];\n"
+        (shop / "src/app/app.routes.ts").write_text(routes, encoding="utf-8")
+
+        def ask(*a, **k):
+            return answer(files=[llm.FileEdit(path="src/app/app.routes.ts", content="export const routes = [];\n"),
+                                 llm.FileEdit(path="src/app/features/orders/orders.html", content=PAGE_HTML),
+                                 llm.FileEdit(path="src/app/features/orders/orders.ts", content=PAGE_TS)])
+        run_id, state = self.run_it(self.parent, "shop", ask)
+        self.assertEqual((shop / "src/app/app.routes.ts").read_text(encoding="utf-8"), routes)
+        self.assertTrue(any("NOT changed" in n for n in state["result"]["notes"]), state["result"]["notes"])
+        self.assertTrue((shop / "src/app/features/orders/orders.html").is_file())  # the new screen is still there
+
     # ---- a new project
     def test_a_new_project_is_created_when_the_folder_has_none(self):
         made = []

@@ -26,6 +26,7 @@ class App {
   readonly css = contentCss;  // goes into every library card through [customCss]
   readonly help = signal(false);
   // ---- New UI generate
+  readonly showGenerate = false;  // set to true to show the New UI generate button and the Generated UIs tab again
   readonly mode = signal<'migrate' | 'generate'>('migrate');
   readonly gens = signal<any[]>([]);
   readonly gen = signal<any>(null);
