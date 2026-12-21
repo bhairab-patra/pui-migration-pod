@@ -5,31 +5,91 @@ import re
 import shutil
 from pathlib import Path
 
-from .. import shell, store
+from .. import cache, shell, store
 
 LIBRARY = "@solifi/platform-ui-lib"
 BUNDLED = Path(__file__).resolve().parents[2] / "vendor"
 STYLES = ["styles/fonts.css", "styles/tokens.css", "styles/themes/theme-new.css"]
 
 
+def _entries(node):
+    """Every package record of a package-lock.json (lockfile v1 `dependencies` and v2/v3 `packages`)."""
+    if isinstance(node, dict):
+        for key in ("packages", "dependencies"):
+            for entry in (node.get(key) or {}).values():
+                if isinstance(entry, dict):
+                    yield entry
+                    yield from _entries(entry)
+
+
+def heal_lock(app: Path, output: str) -> list[str]:
+    """npm says EINTEGRITY when package-lock.json holds a checksum the registry no longer serves (a package was
+    republished under the same version). The lock is stale, not the app: drop only those checksums so npm records the
+    current ones. Returns what was changed."""
+    lock = app / "package-lock.json"
+    if not lock.is_file() or "EINTEGRITY" not in output and "integrity checksum failed" not in output:
+        return []
+    wanted = set(re.findall(r"wanted (sha\d+-[A-Za-z0-9+/=]+)", output))
+    config = json.loads(lock.read_text(encoding="utf-8-sig"))
+    healed = []
+    for entry in _entries(config):
+        # the checksum npm named; when it did not name one, the company's own packages
+        if entry.get("integrity") and (entry["integrity"] in wanted or not wanted and LIBRARY.split("/")[0] in str(entry.get("resolved", ""))):
+            del entry["integrity"]
+            healed.append(entry.get("resolved") or entry.get("version") or "?")
+    if healed:
+        lock.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return healed
+
+
+def lock_registry(app: Path) -> str:
+    """Where this app's own lock file got the library from (a private registry), so the library can come from there too."""
+    lock = app / "package-lock.json"
+    try:
+        config = json.loads(lock.read_text(encoding="utf-8-sig")) if lock.is_file() else {}
+    except ValueError:
+        return ""
+    for entry in _entries(config):
+        match = re.match(rf"(https?://.+?/)(?:-/)?{re.escape(LIBRARY)}/-/", str(entry.get("resolved", "")))
+        if match:
+            return match[1]
+    return ""
+
+
 def install(app: Path, log: Path, legacy: bool = False) -> None:
-    """`legacy` (React and HTML apps): do not let npm add the Angular packages the library lists as peers."""
+    """`legacy` (React and HTML apps): do not let npm add the Angular packages the library lists as peers.
+    Whatever goes wrong with the app's own lock file or peer ranges is retried, so one stale entry never stops a run."""
     if os.environ.get("POD_FAKE_BUILD"):  # tests only
         return
+    if cache.installed(app):
+        shell.say("Packages: already installed and unchanged since, nothing to do")
+        return
+    if cache.restore_packages(app, app):
+        shell.say("Packages: an earlier finished run was installed from these same package files; its node_modules is reused")
+        return
     # --ignore-scripts: the target app's lifecycle scripts never run on this machine.
-    args = ["npm", "ci" if (app / "package-lock.json").exists() else "install",
-            "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline",
-            *(["--legacy-peer-deps"] if legacy else [])]
+    base = ["--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"]
+    args = ["npm", "ci" if (app / "package-lock.json").exists() else "install", *base, *(["--legacy-peer-deps"] if legacy else [])]
     code, output = shell.run(args, app, log=log)
     if code and args[1] == "ci":
-        code, output = shell.run(["npm", "install", *args[2:]], app, log=log)
+        if healed := heal_lock(app, output):
+            shell.say(f"package-lock.json had an out-of-date checksum for {len(healed)} package(s) "
+                      f"({healed[0][:120]}); the registry now serves a different file. Dropping those checksums and retrying.")
+            code, output = shell.run(args, app, log=log)
+        if code:
+            code, output = shell.run(["npm", "install", *args[2:]], app, log=log)
+    if code and ("EINTEGRITY" in output or "integrity checksum failed" in output):
+        if healed := heal_lock(app, output):
+            shell.say("Out-of-date checksum in package-lock.json; dropping it and retrying.")
+            code, output = shell.run(["npm", "install", *args[2:]], app, log=log)
     if code and "ERESOLVE" in output:
         # The app already lists the UI library (an earlier run put it in your folder) and it asks for a newer
         # Angular than the app has. Only the peer check is relaxed; the build check says whether it works.
-        shell.say("Peer dependency conflict (Angular older than the library asks for); retrying with --legacy-peer-deps")
-        code, output = shell.run(["npm", "install", "--legacy-peer-deps", *args[2:]], app, log=log)
+        shell.say("Peer dependency conflict; retrying with --legacy-peer-deps")
+        code, output = shell.run(["npm", "install", "--legacy-peer-deps", *base], app, log=log)
     if code:
         raise RuntimeError("npm install failed:\n" + output[-3000:])
+    cache.stamp(app)
 
 
 def major(version: str | None) -> int:
@@ -92,21 +152,31 @@ def default_package() -> str:
     return source if Path(source).is_dir() and (Path(source) / "package.json").exists() else ""
 
 
+def library_registry(app: Path) -> str:
+    """Where the library is installed from: POD_LIBRARY_REGISTRY, else the registry this app's own lock file used."""
+    return os.environ.get("POD_LIBRARY_REGISTRY", "").strip() or lock_registry(app)
+
+
 def add_library_from_registry_first(app: Path, version: str, fallback: str, log: Path, legacy: bool = False,\
                                     **options) -> str:
-    """The normal way: `npm install @solifi/platform-ui-lib@<version>`, so package.json names the version.
-    If the registry cannot be reached from here (sign-in, proxy, certificate), the copy shipped with the pod is used."""
+    """`npm install @solifi/platform-ui-lib@<version>` from the registry, so package.json names the version.
+    The copy shipped with the pod (vendor/*.tgz) is used only when POD_USE_BUNDLED_LIBRARY=1."""
     try:
-        return add_library(app, f"{LIBRARY}@{version}", log, legacy, **options)
+        return add_library(app, f"{LIBRARY}@{version}", log, legacy, registry_url=library_registry(app), **options)
     except Exception as error:
-        if not fallback:
-            raise
+        if not fallback or os.environ.get("POD_USE_BUNDLED_LIBRARY") != "1":
+            raise RuntimeError(
+                f"{LIBRARY}@{version} could not be installed from the npm registry: {str(error).splitlines()[0][:200]}\n"
+                f"The pod installs the library from the registry only. Tell npm where it lives: set POD_LIBRARY_REGISTRY in the pod's "
+                f".env to the registry URL (and sign in with `npm login --scope=@solifi --registry=<url>`, or put the token in your "
+                f"~/.npmrc), or add `@solifi:registry=<url>` to the app's .npmrc. Offline or no access: set POD_USE_BUNDLED_LIBRARY=1 "
+                f"to use the copy that ships with the pod.\n" + "\n".join(str(error).splitlines()[1:6])) from error
         shell.say(f"Could not install {LIBRARY}@{version} from the npm registry ({str(error).splitlines()[0][:160]}). "
-                  "Using the copy that ships with the pod instead.")
+                  "POD_USE_BUNDLED_LIBRARY=1: using the copy that ships with the pod instead.")
         return add_library(app, fallback, log, legacy, **options)
 
 
-def add_library(app: Path, package: str, log: Path, legacy: bool = False, styles="angular") -> str:
+def add_library(app: Path, package: str, log: Path, legacy: bool = False, styles="angular", registry_url: str = "") -> str:
     """`package` is a built library folder, a .tgz, or an npm spec such as @solifi/platform-ui-lib@1.1.0."""
     if os.environ.get("POD_FAKE_BUILD"):  # tests only
         (app / "library.txt").write_text(package or LIBRARY, encoding="utf-8")
@@ -133,14 +203,22 @@ def add_library(app: Path, package: str, log: Path, legacy: bool = False, styles
         raise RuntimeError(f"Library package not found: {package or '(not set)'}")
     # legacy: Angular was not upgraded, so npm must be told to accept the library's newer Angular peers.
     command = ["npm", "install", spec, "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline",
-               *(["--legacy-peer-deps"] if legacy else []), *(["--save-exact"] if registry else [])]
+               *(["--legacy-peer-deps"] if legacy else []), *(["--save-exact"] if registry else []),
+               # the registry the app's own lock file already got the library from (a private one), not npmjs
+               *([f"--{LIBRARY.split('/')[0]}:registry={registry_url}"] if registry and registry_url else [])]
     try:
         shell.check(command, app, log=log)
     except RuntimeError as error:
-        if legacy or not any(w in str(error) for w in ("ERESOLVE", "legacy-peer-deps")):
+        text = str(error)
+        if heal_lock(app, text):
+            shell.say("Out-of-date checksum in package-lock.json; dropping it and retrying.")
+            shell.check(command, app, log=log)
+        elif not legacy and any(w in text for w in ("ERESOLVE", "legacy-peer-deps")):
+            shell.say("Peer dependency conflict; retrying with --legacy-peer-deps")
+            shell.check([*command, "--legacy-peer-deps"], app, log=log)
+        else:
             raise
-        shell.say("Peer dependency conflict; retrying with --legacy-peer-deps")
-        shell.check([*command, "--legacy-peer-deps"], app, log=log)
+    cache.stamp(app)  # node_modules matches the package files as npm left them
     if styles == "angular":  # web apps load the styles themselves (agents/web.py)
         _add_styles(app)
     if path.exists():
@@ -162,7 +240,7 @@ def _add_styles(app: Path) -> None:
     file = app / "angular.json"
     if not file.exists():
         raise RuntimeError("angular.json not found; automatic migration supports Angular CLI apps only.")
-    config = json.loads(file.read_text(encoding="utf-8"))
+    config = json.loads(file.read_text(encoding="utf-8-sig"))
     styles = [f"node_modules/{LIBRARY}/{s}" for s in STYLES if (app / "node_modules" / LIBRARY / s).exists()]
     for project in config["projects"].values():
         for target in ("build", "test"):
@@ -208,7 +286,7 @@ def switch_library(app: Path, old: str, package: str, log: Path, legacy: bool = 
             file.write_text(changed, encoding="utf-8", newline="")
             files.append(file.relative_to(app).as_posix())
     config_file = app / "angular.json"
-    config = json.loads(config_file.read_text(encoding="utf-8"))
+    config = json.loads(config_file.read_text(encoding="utf-8-sig"))
     for project in config["projects"].values():
         for target in project.get("architect", {}).values():
             options = target.get("options", {})

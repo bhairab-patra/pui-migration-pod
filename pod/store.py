@@ -18,7 +18,8 @@ def now() -> str:
 
 
 def read_json(path: Path, default=None):
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+    # utf-8-sig: package.json and angular.json saved by Windows tools start with a byte order mark
+    return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else default
 
 
 def write_json(path: Path, data) -> None:

@@ -1,5 +1,7 @@
 """Verification: the app must build; then compare screenshots and console errors with the baseline."""
+import fnmatch
 import functools
+import json
 import os
 import re
 import threading
@@ -7,7 +9,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .. import shell
-from . import web
+from . import probe, web
 
 
 def _build(app: Path, log: Path, framework: str = "angular") -> tuple[bool, str]:
@@ -22,13 +24,46 @@ def _build(app: Path, log: Path, framework: str = "angular") -> tuple[bool, str]
     return code == 0, re.sub(r"\x1b\[[0-9;]*m", "", output)[-30000:] if code else ""
 
 
+def _paths(text: str) -> set[str]:
+    """Route paths in a routing file, children joined to their parent. Paths with a parameter (:id) or ** are skipped."""
+    stack: list[list] = []
+    found = set()
+    for m in re.finditer(r"[{}\[\]]|\bpath\s*:\s*(['\"`])([^'\"`]*)\1", text):
+        token = m.group(0)
+        if token in "{[":
+            stack.append([token, None])
+        elif token in "}]":
+            if stack:
+                stack.pop()
+        elif stack and stack[-1][0] == "{":
+            stack[-1][1] = m.group(2)
+            parts = [e[1] for e in stack if e[0] == "{" and e[1] is not None]
+            full = "/".join(p.strip("/") for p in parts if p.strip("/"))
+            if not re.search(r"[:*]", full):
+                found.add(full)
+    return found
+
+
+def config(app: Path) -> dict:
+    """pod-validation.json in the app folder (optional): routes, API answers and sign-in state for the page checks."""
+    path = app / "pod-validation.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def routes(app: Path) -> list[str]:
-    """Static routes declared in the app, so every key page gets a screenshot."""
+    """Routes declared in the app (app.routes.ts, *-routing.module.ts, nested children) plus any named in pod-validation.json."""
     found = {""}
-    for file in (app / "src").rglob("*.routes.ts"):
-        for path in re.findall(r"path:\s*['\"]([^'\":*]*)['\"]", file.read_text(encoding="utf-8")):
-            found.add(path)
-    return sorted(found)[:12]
+    for file in sorted((app / "src").rglob("*.ts")):
+        if file.name.endswith((".spec.ts", ".d.ts")) or "node_modules" in file.parts:
+            continue
+        text = file.read_text(encoding="utf-8", errors="ignore")
+        if re.search(r"\bRoutes\b|RouterModule|provideRouter", text) and "path" in text:
+            found |= _paths(text)
+    found |= {str(r).strip("/") for r in config(app).get("routes", [])}
+    return sorted(found)[:20]
 
 
 class _Spa(SimpleHTTPRequestHandler):
@@ -41,6 +76,23 @@ class _Spa(SimpleHTTPRequestHandler):
         return super().send_head()
 
 
+def _fixtures(context, cfg: dict) -> None:
+    """Answer the app's API calls from pod-validation.json, and put sign-in state in the browser, so pages show data."""
+    for key, store in (("storage", "localStorage"), ("session", "sessionStorage")):
+        if cfg.get(key):
+            context.add_init_script(f"for (const [k, v] of Object.entries({json.dumps(cfg[key])})) "
+                                    f"{store}.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));")
+    for fixture in cfg.get("fixtures") or []:
+        def answer(route, fixture=fixture):
+            headers = {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*"}
+            if route.request.method == "OPTIONS":
+                return route.fulfill(status=204, headers=headers)
+            route.fulfill(status=int(fixture.get("status", 200)), content_type="application/json",
+                          headers=headers, body=json.dumps(fixture.get("json", {})))
+        if fixture.get("url"):
+            context.route(fixture["url"], answer)  # registered after the catch-all, so it wins
+
+
 def _screens(app: Path, out: Path, framework: str = "angular") -> tuple[list[dict], str | None]:
     if framework == "html":  # nothing is built: the folder itself is the site
         root, wanted = app, web.pages(app)[:12]
@@ -51,7 +103,7 @@ def _screens(app: Path, out: Path, framework: str = "angular") -> tuple[list[dic
         root = next((p.parent for p in sorted(dist.rglob("index.html"), key=lambda p: len(p.parts))), None)
         if not root:
             return [], "no index.html in the build output"
-        wanted = routes(app) if framework == "angular" else [""]
+        wanted = routes(app) if framework == "angular" else sorted({"", *(str(r).strip("/") for r in config(app).get("routes", []))})
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -67,6 +119,7 @@ def _screens(app: Path, out: Path, framework: str = "angular") -> tuple[list[dic
             context = browser.new_context(viewport={"width": 1280, "height": 800})
             # No traffic leaves the machine: the app under test cannot reach real back ends.
             context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base) else r.abort())
+            _fixtures(context, config(app))
             for number, route in enumerate(wanted):
                 shell.checkpoint()  # a pause or Stop takes effect between pages
                 shell.say(f"taking a screenshot of page /{route}")
@@ -75,10 +128,11 @@ def _screens(app: Path, out: Path, framework: str = "angular") -> tuple[list[dic
                 page.on("console", lambda m, e=errors: m.type == "error" and e.append(m.text[:300]))
                 page.on("pageerror", lambda x, e=errors: e.append(str(x)[:300]))
                 page.goto(f"{base}/{route}", wait_until="load", timeout=30000)
+                page.add_style_tag(content="*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}")
                 page.wait_for_timeout(1000)
                 name = f"{number:02d}.png"
                 page.screenshot(path=str(out / name))
-                pages.append({"route": "/" + route, "image": name, "errors": errors,
+                pages.append({"route": "/" + route, "image": name, "errors": errors, "probe": probe.inspect(page),
                               # Library elements draw in a shadow DOM, which inner_text does not see, so controls count too.
                               "blank": len(page.inner_text("body").strip()) < 20
                                        and not page.locator("input, button, textarea, select, table, img, canvas, svg").count()})
@@ -117,6 +171,7 @@ def run(app: Path, run_dir: Path, label: str, baseline: dict | None = None, fram
     result["pages"], result["note"] = _screens(app, run_dir / "shots" / label, framework)
     if baseline:
         old_pages = {p["route"]: p for p in baseline["pages"]}
+        found, proved, unverified = [], [], []
         for page in result["pages"]:
             old = old_pages.get(page["route"])
             if not old:
@@ -128,5 +183,18 @@ def run(app: Path, run_dir: Path, label: str, baseline: dict | None = None, fram
                                                  run_dir / "shots" / label / page["image"])
             if page["blank"] and not old["blank"]:
                 result["newConsoleErrors"].append(f"{page['route']}: page became blank")
-        result["ok"] = not result["newConsoleErrors"]
+            f, p, u = probe.compare(page["route"], old.get("probe"), page.get("probe"))
+            found += f
+            proved += p
+            unverified += u
+        result["parity"] = {"findings": found, "proved": proved, "unverified": unverified}
+        result["ok"] = not result["newConsoleErrors"] and not any(f["severity"] == "fail" for f in found)
     return result
+
+
+def problems(result: dict) -> str:
+    """Everything that makes a step fail, as one text: for the person, and for the AI agent that repairs it."""
+    parts = [result.get("buildError") or "", *(result.get("newConsoleErrors") or [])]
+    parts += [f"BEHAVIOUR LOST ({f['kind']}) {f['unit']}: {f['what']}. {f['fix']}".strip()
+              for f in (result.get("parity") or {}).get("findings", []) if f["severity"] == "fail"]
+    return "\n".join(p for p in parts if p).strip()

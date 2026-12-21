@@ -55,18 +55,22 @@ def reviewed(source: str, app: Path) -> dict[str, dict[str, str]]:
             if e.get("rules") == RULES and e.get("digest") == _digest(app / file)}
 
 
-def remember(source: str, app: Path, files: list[str], kept: list[dict], catalog: dict) -> None:
-    """After the agent has converted these files: note what stayed, against the file's content now."""
+def remember(source: str, app: Path, files: list[str], kept: list[dict], catalog: dict, only=None) -> None:
+    """After the agent has converted these files: note what stayed, against the file's content now.
+    `only(element)` limits this to one phase; what was noted for the other phases is kept."""
     entries = store.read_json(_ledger(source), {})
-    left = candidates(app, catalog)
+    left = [c for c in candidates(app, catalog) if only is None or only(c["element"])]
     for file in files:
         elements = sorted({c["element"] for c in left if c["file"] == file})
-        if not elements:
+        old = entries.get(file) or {}
+        carried = {e: why for e, why in (old.get("kept") or {}).items() if only is not None and not only(e)
+                   and old.get("rules") == RULES}
+        if not elements and not carried:
             entries.pop(file, None)
             continue
         reasons = {k.get("element", ""): k.get("reason", "") for k in kept if k.get("file") in (file, None, "")}
         entries[file] = {"digest": _digest(app / file), "rules": RULES, "at": store.now(), "kept": {
-            e: reasons.get(e) or "looked at by the AI agent and kept as it was" for e in elements}}
+            **carried, **{e: reasons.get(e) or "looked at by the AI agent and kept as it was" for e in elements}}}
     store.write_json(_ledger(source), entries)
 
 

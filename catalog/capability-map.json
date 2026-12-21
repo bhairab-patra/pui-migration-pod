@@ -1,0 +1,711 @@
+{
+ "_comment": "What the OLD component could do, and what carries it in the platform UI library. The validation agent finds each feature in the code BEFORE a step (detect), and after the step checks that the library component is bound with the inputs/outputs listed (library). A feature with gap=true has NO equivalent: converting its element would silently drop behaviour, so the element must be kept (fallback=keep). Every input/output named here is checked against the indexed catalog at run time; a name that does not exist is reported as 'map out of date', never trusted.",
+ "version": 1,
+ "features": [
+  {
+   "id": "table.sort",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "column sorting",
+   "detect": {
+    "attr": "^(matSort|matSortActive|matSortDirection|mat-sort-header|pSortableColumn|sortField|sortMode)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-data-table",
+     "pui-lib-expandable-table",
+     "pui-lib-editable-table"
+    ],
+    "inputs": [
+     "sortable"
+    ],
+    "outputs": [
+     "sortChange"
+    ],
+    "need": "inputs"
+   }
+  },
+  {
+   "id": "table.initial-sort",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "initial sort column/direction (matSortActive, matSortDirection)",
+   "detect": {
+    "attr": "^(matSortActive|matSortDirection|sortField|sortOrder)$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "The library tables have no input for an initial sort; sort the data array in the component before binding [data]."
+  },
+  {
+   "id": "table.paging",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "paging",
+   "detect": {
+    "attr": "^(mat-paginator|paginator|pageSize|pageIndex|pageSizeOptions|rows)$",
+    "tag": "^(mat-paginator|p-paginator|ngb-pagination)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-data-table",
+     "pui-lib-expandable-table",
+     "pui-lib-editable-table",
+     "pui-lib-table",
+     "pui-lib-pagination"
+    ],
+    "inputs": [
+     "paginated",
+     "pageSize",
+     "pagination",
+     "total",
+     "page"
+    ],
+    "outputs": [
+     "pageChange"
+    ],
+    "need": "inputs"
+   },
+   "note": "Material pageIndex is 0-based; check the library's page numbering when you convert page events."
+  },
+  {
+   "id": "table.page-size-options",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "page size choices (pageSizeOptions)",
+   "detect": {
+    "attr": "^(pageSizeOptions|rowsPerPageOptions)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-pagination"
+    ],
+    "inputs": [
+     "showPageSelect"
+    ],
+    "outputs": [
+     "pageChange"
+    ],
+    "need": "inputs"
+   },
+   "note": "Only pui-lib-pagination offers a page-size select; the tables have a fixed pageSize.",
+   "soft": true
+  },
+  {
+   "id": "table.first-last",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "first/last page buttons (showFirstLastButtons)",
+   "detect": {
+    "attr": "^showFirstLastButtons$"
+   },
+   "gap": true,
+   "fallback": "degrade",
+   "note": "No library input; users lose the jump to first/last page."
+  },
+  {
+   "id": "table.filter",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "filter / search",
+   "detect": {
+    "attr": "^(globalFilterFields|filterPredicate)$",
+    "code": "\\.filter\\s*=|applyFilter\\s*\\(|filterPredicate"
+   },
+   "library": {
+    "use": [
+     "pui-lib-data-table",
+     "pui-lib-expandable-table",
+     "pui-lib-editable-table",
+     "pui-lib-table",
+     "pui-lib-search",
+     "pui-lib-filter-panel"
+    ],
+    "inputs": [
+     "searchable",
+     "filters"
+    ],
+    "outputs": [
+     "searchChange",
+     "valuesChange",
+     "applied"
+    ],
+    "need": "inputs"
+   }
+  },
+  {
+   "id": "table.custom-filter",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "custom filter rule (filterPredicate)",
+   "detect": {
+    "code": "filterPredicate\\s*="
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "The library search is a plain text match. Apply the custom predicate yourself and bind the filtered array to [data]."
+  },
+  {
+   "id": "table.sort-accessor",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "custom sort rule (sortingDataAccessor / sortData)",
+   "detect": {
+    "code": "sortingDataAccessor|\\.sortData\\s*="
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "The library sorts by the displayed value; a custom accessor is lost unless the display field is added to the row."
+  },
+  {
+   "id": "table.selection",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "row selection (SelectionModel)",
+   "detect": {
+    "code": "SelectionModel|selection\\.(selected|toggle|select|clear|isSelected)",
+    "attr": "^(selectionMode|pTableCheckbox|pTableHeaderCheckbox)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-data-table",
+     "pui-lib-expandable-table"
+    ],
+    "inputs": [
+     "selectable"
+    ],
+    "outputs": [
+     "selectionChange"
+    ],
+    "need": "both",
+    "why": "The code reads the selected rows; without (selectionChange) nothing updates them."
+   }
+  },
+  {
+   "id": "table.expand",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "expandable rows",
+   "detect": {
+    "attr": "^(multiTemplateDataRows|pRowToggler|rowExpansion|expandedElement)$",
+    "code": "expandedElement|multiTemplateDataRows"
+   },
+   "library": {
+    "use": [
+     "pui-lib-expandable-table"
+    ],
+    "inputs": [
+     "expandable"
+    ],
+    "outputs": [
+     "rowExpand",
+     "rowCollapse"
+    ],
+    "need": "inputs"
+   }
+  },
+  {
+   "id": "table.sticky-header",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "sticky header",
+   "detect": {
+    "attr": "^(matHeaderRowDefSticky|stickyHeader|scrollable)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-data-table",
+     "pui-lib-expandable-table",
+     "pui-lib-editable-table",
+     "pui-lib-table"
+    ],
+    "inputs": [
+     "stickyHeader",
+     "maxHeight"
+    ],
+    "outputs": [],
+    "need": "inputs"
+   },
+   "note": "Sticky header is only kept when [stickyHeader] and a [maxHeight] are set on the library table.",
+   "soft": true
+  },
+  {
+   "id": "table.sticky-columns",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "sticky / frozen columns",
+   "detect": {
+    "attr": "^(sticky|stickyEnd|frozenColumns|frozen)$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "No frozen columns in the library tables."
+  },
+  {
+   "id": "table.footer",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "footer / totals row",
+   "detect": {
+    "attr": "^(matFooterRowDef|matFooterCellDef)$",
+    "tag": "^(mat-footer-row|mat-footer-cell)$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "No footer row in the library tables; totals would disappear."
+  },
+  {
+   "id": "table.no-data",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "empty-state row",
+   "detect": {
+    "attr": "^matNoDataRow$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-data-table",
+     "pui-lib-expandable-table",
+     "pui-lib-editable-table",
+     "pui-lib-table"
+    ],
+    "inputs": [
+     "emptyTitle",
+     "emptyDescription"
+    ],
+    "outputs": [],
+    "need": "inputs"
+   },
+   "soft": true
+  },
+  {
+   "id": "table.row-click",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "row click / navigation",
+   "detect": {
+    "attr": "^(click|routerLink)$",
+    "scope": "row"
+   },
+   "library": {
+    "use": [
+     "pui-lib-data-table",
+     "pui-lib-expandable-table",
+     "pui-lib-editable-table",
+     "pui-lib-table"
+    ],
+    "inputs": [],
+    "outputs": [
+     "rowClick",
+     "actionClick"
+    ],
+    "need": "outputs"
+   }
+  },
+  {
+   "id": "table.drag",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "drag and drop rows/columns",
+   "detect": {
+    "attr": "^(cdkDropList|cdkDrag|cdkDropListDropped|reorderableColumns|pReorderableRow)$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "No drag and drop in the library tables."
+  },
+  {
+   "id": "table.virtual-scroll",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "virtual scrolling",
+   "detect": {
+    "tag": "^cdk-virtual-scroll-viewport$",
+    "attr": "^(virtualScroll|cdkVirtualFor)$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "Large lists would render every row at once."
+  },
+  {
+   "id": "table.resize",
+   "owner": "^(mat-table|table|p-table)$",
+   "label": "resizable columns",
+   "detect": {
+    "attr": "^resizableColumns$"
+   },
+   "gap": true,
+   "fallback": "degrade",
+   "note": "Columns cannot be resized by the user."
+  },
+  {
+   "id": "dialog.result",
+   "owner": "^(mat-dialog-content|mat-dialog-actions|mat-dialog-title)$",
+   "label": "dialog returns a result to its caller (afterClosed / mat-dialog-close value)",
+   "detect": {
+    "code": "afterClosed\\s*\\(|\\[?mat-dialog-close\\]?|dialogRef\\.close\\s*\\([^)]"
+   },
+   "library": {
+    "use": [
+     "pui-lib-confirm-dialog",
+     "pui-lib-form-dialog",
+     "pui-lib-modal"
+    ],
+    "inputs": [
+     "open"
+    ],
+    "outputs": [
+     "confirmed",
+     "cancelled",
+     "save",
+     "cancel",
+     "closed"
+    ],
+    "need": "outputs",
+    "why": "The caller used to receive the result; a library dialog reports it through an output."
+   }
+  },
+  {
+   "id": "dialog.data",
+   "owner": "^(mat-dialog-content|mat-dialog-actions|mat-dialog-title)$",
+   "label": "dialog receives data (MAT_DIALOG_DATA)",
+   "detect": {
+    "code": "MAT_DIALOG_DATA"
+   },
+   "library": {
+    "use": [
+     "pui-lib-form-dialog",
+     "pui-lib-modal",
+     "pui-lib-confirm-dialog"
+    ],
+    "inputs": [
+     "data",
+     "fields",
+     "message",
+     "title"
+    ],
+    "outputs": [],
+    "need": "inputs"
+   }
+  },
+  {
+   "id": "dialog.disable-close",
+   "owner": "^(mat-dialog-content|mat-dialog-actions|mat-dialog-title)$",
+   "label": "dialog cannot be dismissed by backdrop / Escape (disableClose)",
+   "detect": {
+    "code": "disableClose\\s*:\\s*true"
+   },
+   "library": {
+    "use": [
+     "pui-lib-confirm-dialog",
+     "pui-lib-form-dialog",
+     "pui-lib-modal"
+    ],
+    "inputs": [
+     "closeOnBackdrop"
+    ],
+    "outputs": [],
+    "need": "inputs",
+    "why": "Set [closeOnBackdrop]=\"false\". Escape-key behaviour of the library dialog is not documented: try it."
+   }
+  },
+  {
+   "id": "snackbar.action",
+   "owner": "^$",
+   "label": "snackbar with an action button",
+   "detect": {
+    "code": "snackBar\\.open\\s*\\([^,]+,\\s*['\"`][^'\"`]+['\"`]"
+   },
+   "gap": true,
+   "fallback": "degrade",
+   "note": "ToastService has no action button; the action handler (onAction().subscribe) would never run."
+  },
+  {
+   "id": "select.multiple",
+   "owner": "^(mat-select|select)$",
+   "label": "multiple selection",
+   "detect": {
+    "attr": "^multiple$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-multiselect"
+    ],
+    "inputs": [
+     "options",
+     "value"
+    ],
+    "outputs": [
+     "valueChange",
+     "change"
+    ],
+    "need": "inputs"
+   }
+  },
+  {
+   "id": "select.compare",
+   "owner": "^(mat-select)$",
+   "label": "compareWith",
+   "detect": {
+    "attr": "^compareWith$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "Object values are compared by reference after conversion; map to primitive option values."
+  },
+  {
+   "id": "autocomplete.display",
+   "owner": "^mat-autocomplete$",
+   "label": "autocomplete displayWith / optionSelected",
+   "detect": {
+    "attr": "^(displayWith|optionSelected)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-combobox"
+    ],
+    "inputs": [
+     "options",
+     "allowFreeText"
+    ],
+    "outputs": [
+     "valueChange",
+     "change"
+    ],
+    "need": "outputs"
+   }
+  },
+  {
+   "id": "datepicker.limits",
+   "owner": "^(mat-datepicker|input)$",
+   "label": "date limits (min / max / filter)",
+   "detect": {
+    "attr": "^(min|max|matDatepickerFilter|startAt)$",
+    "scope": "datepicker"
+   },
+   "library": {
+    "use": [
+     "pui-lib-datepicker"
+    ],
+    "inputs": [
+     "min",
+     "max"
+    ],
+    "outputs": [],
+    "need": "inputs"
+   }
+  },
+  {
+   "id": "datepicker.filter",
+   "owner": "^(mat-datepicker|input)$",
+   "label": "date filter function (matDatepickerFilter)",
+   "detect": {
+    "attr": "^matDatepickerFilter$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "The library datepicker only has min and max."
+  },
+  {
+   "id": "tabs.state",
+   "owner": "^(mat-tab-group|mat-tab-nav-bar)$",
+   "label": "selected tab and tab change",
+   "detect": {
+    "attr": "^(selectedIndex|selectedTabChange|animationDuration|mat-tab-link|mat-tab-nav-bar)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-tabs"
+    ],
+    "inputs": [
+     "activeTab",
+     "tabs"
+    ],
+    "outputs": [
+     "tabChange"
+    ],
+    "need": "both"
+   }
+  },
+  {
+   "id": "tabs.lazy",
+   "owner": "^(mat-tab-group)$",
+   "label": "lazy tab content (matTabContent)",
+   "detect": {
+    "attr": "^matTabContent$"
+   },
+   "gap": true,
+   "fallback": "degrade",
+   "note": "Tabs render their panels eagerly; heavy tabs load up front."
+  },
+  {
+   "id": "menu.trigger",
+   "owner": "^(mat-menu)$",
+   "label": "menu items and actions",
+   "detect": {
+    "attr": "^(matMenuTriggerFor|mat-menu-item)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-menu"
+    ],
+    "inputs": [
+     "items"
+    ],
+    "outputs": [
+     "menuSelect"
+    ],
+    "need": "both"
+   }
+  },
+  {
+   "id": "stepper",
+   "owner": "^(mat-stepper|mat-horizontal-stepper|mat-vertical-stepper)$",
+   "label": "stepper (linear steps, completed, editable)",
+   "detect": {
+    "tag": "^(mat-stepper|mat-horizontal-stepper|mat-vertical-stepper|mat-step)$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "The library has no stepper; pui-lib-side-panel steps are a different pattern."
+  },
+  {
+   "id": "tree",
+   "owner": "^(mat-tree)$",
+   "label": "tree",
+   "detect": {
+    "tag": "^(mat-tree|mat-tree-node|mat-nested-tree-node)$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "No tree component in the library."
+  },
+  {
+   "id": "slider",
+   "owner": "^(mat-slider)$",
+   "label": "slider",
+   "detect": {
+    "tag": "^mat-slider$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "No slider component in the library."
+  },
+  {
+   "id": "chip.remove",
+   "owner": "^(mat-chip|mat-chip-row|mat-chip-option)$",
+   "label": "removable / selectable chips",
+   "detect": {
+    "attr": "^(removable|\\(removed\\)|selectable|\\(selectionChange\\)|matChipRemove)$"
+   },
+   "gap": true,
+   "fallback": "keep",
+   "note": "pui-lib-tag only displays a label; it has no remove or select event."
+  },
+  {
+   "id": "accordion.open",
+   "owner": "^(mat-expansion-panel|mat-accordion)$",
+   "label": "expanded state / multi-open",
+   "detect": {
+    "attr": "^(expanded|multi|opened|closed|afterExpand|afterCollapse)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-accordion"
+    ],
+    "inputs": [
+     "openIds",
+     "allowMultiple"
+    ],
+    "outputs": [
+     "itemToggle",
+     "openIdsChange"
+    ],
+    "need": "inputs"
+   },
+   "soft": true
+  },
+  {
+   "id": "tooltip.options",
+   "owner": "^$",
+   "label": "tooltip position",
+   "detect": {
+    "attr": "^(matTooltipPosition|matTooltipShowDelay|matTooltipHideDelay)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-tooltip"
+    ],
+    "inputs": [
+     "position"
+    ],
+    "outputs": [],
+    "need": "inputs"
+   },
+   "soft": true
+  },
+  {
+   "id": "form.validation",
+   "owner": "^(input|textarea|select|mat-form-field|mat-select|mat-checkbox)$",
+   "label": "required / min / max / pattern validation",
+   "detect": {
+    "attr": "^(required|minlength|maxlength|pattern|min|max|email)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-input",
+     "pui-lib-textarea",
+     "pui-lib-select",
+     "pui-lib-password-input",
+     "pui-lib-checkbox",
+     "pui-lib-datepicker"
+    ],
+    "inputs": [
+     "required",
+     "minLength",
+     "maxLength",
+     "pattern",
+     "validateEmail",
+     "min",
+     "max"
+    ],
+    "outputs": [
+     "validityChange"
+    ],
+    "need": "inputs",
+    "why": "Or the same rule must live in the FormControl (Validators.*)."
+   }
+  },
+  {
+   "id": "form.error-text",
+   "owner": "^(mat-form-field)$",
+   "label": "field error / hint messages (mat-error, mat-hint)",
+   "detect": {
+    "tag": "^(mat-error|mat-hint)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-input",
+     "pui-lib-textarea",
+     "pui-lib-select",
+     "pui-lib-password-input",
+     "pui-lib-combobox",
+     "pui-lib-datepicker",
+     "pui-lib-multiselect"
+    ],
+    "inputs": [
+     "error",
+     "hint"
+    ],
+    "outputs": [],
+    "need": "inputs"
+   },
+   "soft": true
+  },
+  {
+   "id": "form.prefix-suffix",
+   "owner": "^(mat-form-field)$",
+   "label": "prefix / suffix icon or button inside a field (matPrefix, matSuffix)",
+   "detect": {
+    "attr": "^(matPrefix|matSuffix|matTextPrefix|matTextSuffix|matIconSuffix|matIconPrefix)$"
+   },
+   "library": {
+    "use": [
+     "pui-lib-input"
+    ],
+    "inputs": [
+     "prefixIcon",
+     "suffixIcon",
+     "clearable"
+    ],
+    "outputs": [],
+    "need": "inputs",
+    "why": "A suffix BUTTON (for example a password eye or a clear button) with a click handler has no library slot: its handler is lost."
+   },
+   "soft": true
+  }
+ ]
+}

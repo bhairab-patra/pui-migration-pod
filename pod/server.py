@@ -51,6 +51,16 @@ def _environment():
 
 
 class Server(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+    def server_bind(self):
+        # Windows lets a second pod share the port with a still-running old one, and requests then reach the OLD code.
+        # Refuse instead, so a restart can never leave an old pod answering.
+        import socket
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def handle_error(self, request, client_address):
         # A browser closing a tab mid-download is not an error worth printing.
         if not isinstance(sys.exc_info()[1], ConnectionError):
@@ -94,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(store.RUNS / match[1] / "shots" / match[2] / match[3])
         if match := re.fullmatch(r"/api/runs/([\w-]+)/patch", path):
             return self._file(store.RUNS / match[1] / "migration.patch", download=f"{match[1]}.patch")
+        if match := re.fullmatch(r"/api/runs/([\w-]+)/validation", path):
+            return self._file(store.RUNS / match[1] / "validation-report.md", download=f"{match[1]}-validation.md")
         if path.startswith("/api/"):
             return self.send_error(404)
         file = (UI / path.lstrip("/")).resolve()

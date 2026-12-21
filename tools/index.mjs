@@ -20,7 +20,7 @@ function walk(dir, out = []) {
 function findPackage(dir, depth = 0) {
   const file = path.join(dir, 'package.json');
   if (fs.existsSync(file)) {
-    const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
     if (pkg.peerDependencies?.['@angular/core']) return { dir, pkg };
   }
   if (depth > 4) return null;

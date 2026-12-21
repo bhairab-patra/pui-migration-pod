@@ -24,6 +24,9 @@ th.todo { width: 38%; }
 pre { background: var(--pui-neutral-900); color: var(--pui-neutral-100); padding: 14px 16px; border-radius: var(--pui-radius-md); max-height: 420px; overflow: auto; font-size: 12px; line-height: 1.5; margin: 8px 0; }
 pre.log { max-height: 340px; white-space: pre-wrap; word-break: break-word; }
 pre .add { color: var(--pui-success-300); } pre .del { color: var(--pui-error-300); } pre .hunk { color: var(--pui-info-300); }
+.shot-tabs { display: flex; align-items: center; gap: 12px; margin-top: 12px; overflow-x: auto; }
+.shot-label { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); min-width: 36px; }
+.shot-tabs pui-lib-tabs { min-width: 0; }
 .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .shot-route { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; font-weight: 600; margin: 20px 0 8px; }
 .shots figure { margin: 0; }
@@ -57,6 +60,11 @@ ol { padding-left: 22px; line-height: 1.7; }
 .thumbs img { max-width: 180px; max-height: 120px; border: 1px solid var(--pui-neutral-200); border-radius: var(--pui-radius-md); object-fit: cover; }
 .thumbs figcaption { font-size: 12px; color: var(--pui-neutral-600); overflow-wrap: anywhere; }
 .step-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* New migration form: the same design, with room to breathe */
+.options { display: flex; flex-wrap: wrap; gap: 12px 40px; align-items: center; margin: 28px 0 8px; }
+.options + p { margin-top: 12px; }
+.options ~ .row { margin-top: 28px; }
 `;
 
 /** Goes into the library progress bar through [customCss]: a thicker bar, and moving stripes while the run is working. */
@@ -82,5 +90,4 @@ export const helpCss = `
 .help table { margin: 8px 0; }
 .help th { width: 32%; vertical-align: top; white-space: normal; }
 .help table.cases th { font-weight: 500; }
-.help .note { margin-top: 16px; padding: 10px 14px; background: var(--pui-neutral-100); border-radius: var(--pui-radius-md); }
-`;
+.help .note { margin-top: 16px; padding: 10px 14px; background: var(--pui-neutral-100); border-radius: var(--pui-radius-md); }`;

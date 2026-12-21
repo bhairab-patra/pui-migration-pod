@@ -4,7 +4,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .. import store
+from .. import cache, store
 
 
 def _audit(app: Path) -> dict:
@@ -55,7 +55,7 @@ def run(run_id: str, repo: Path, profile: dict, catalog: dict, audit: bool = Tru
         "compatible": all(r["status"] == "ok" for r in rows) if rows else None,
         "note": note,
         "suggestedFixes": suggestions,
-        "audit": _audit(app) if audit else {"status": "skipped", "reason": "--no-audit"},
+        "audit": cache.audit_cached(app / "package-lock.json", lambda: _audit(app)) if audit else {"status": "skipped", "reason": "--no-audit"},
     }
     store.write_json(store.RUNS / run_id / "dependency-report.json", report)
     return report

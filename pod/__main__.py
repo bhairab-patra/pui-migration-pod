@@ -14,11 +14,18 @@ def main():
     p.add_argument("source", help="git URL or folder")
     p.add_argument("--ref")
     p.add_argument("--force", action="store_true")
+    p = commands.add_parser("validate", help="compare an app folder with its last commit: is everything still possible?")
+    p.add_argument("app", help="the migrated app folder (a git repository)")
+    p.add_argument("--json", action="store_true", help="print the full report as JSON")
     args = parser.parse_args()
 
     if args.command == "index":
         path, built = indexer.index(args.source, args.ref, args.force)
         print(f"{'Indexed' if built else 'Cached, skipped'}: {path}")
+    elif args.command == "validate":
+        import sys
+        from . import validate_cli
+        sys.exit(validate_cli.main(args.app, args.json))
     else:
         server.serve(getattr(args, "port", 8765), not getattr(args, "no_browser", False))
 

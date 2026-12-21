@@ -145,7 +145,7 @@ function html(file, source) {
 }
 
 const pkgFile = path.join(root, 'package.json');
-const pkg = fs.existsSync(pkgFile) ? JSON.parse(fs.readFileSync(pkgFile, 'utf8')) : null;
+const pkg = fs.existsSync(pkgFile) ? JSON.parse(fs.readFileSync(pkgFile, 'utf8').replace(/^\uFEFF/, '')) : null;
 const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
 const ngxBootstrap = 'ngx-bootstrap' in deps;
 const framework = deps['@angular/core'] ? 'angular' : deps.react ? 'react' : deps.vue ? 'vue' : 'html';

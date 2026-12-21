@@ -22,8 +22,8 @@ def tearDownModule():
     shutil.rmtree(HOME, ignore_errors=True)
 
 
-HOME = "migrate-src_app_home"  # the component of the sample app the codemod converts
-INLINE = "migrate-src_app_inline"  # template inside the .ts file: only the AI agent can convert it
+HOME = "migrate-src_app_home_p1"  # the component of the sample app the codemod converts
+INLINE = "migrate-src_app_inline_p1"  # template inside the .ts file: only the AI agent can convert it
 
 
 class Pipeline(unittest.TestCase):
@@ -132,7 +132,7 @@ class Pipeline(unittest.TestCase):
         runner._active[run].join()
         state = store.read_json(store.RUNS / run / "state.json")
         self.assertEqual(state["status"], "waiting")
-        self.assertEqual(state["gate"]["step"], "migrate-src_app_later", "only the new component is migrated")
+        self.assertEqual(state["gate"]["step"], "migrate-src_app_later_p1", "only the new component is migrated")
         self.assertEqual(state["base"], base, "the same run and the same copy")
         state = self.decide(run)
         self.assertEqual(state["status"], "completed")
@@ -321,7 +321,7 @@ class Pipeline(unittest.TestCase):
 
         graph.verify.run, graph.setup.upgrade_hops, graph.setup.upgrade = skipped, (lambda profile, catalog: [20]), (lambda *a: None)
         real_add, legacy_seen = graph.setup.add_library, []
-        graph.setup.add_library = lambda app, package, log, legacy=False: (legacy_seen.append(legacy), real_add(app, package, log, legacy))[1]
+        graph.setup.add_library = lambda app, package, log, legacy=False, **kw: (legacy_seen.append(legacy), real_add(app, package, log, legacy, **kw))[1]
         try:
             run = self.start()
             self.decide(run)
@@ -779,7 +779,7 @@ class Pipeline(unittest.TestCase):
         state = self.decide(run)                 # confirm the detected technology
         self.assertEqual(state["gate"]["kind"], "plan")
         self.assertTrue(state["gate"]["canMigrate"], "the library and the app shell do not depend on plain buttons")
-        self.assertEqual(len(state["gate"]["steps"]), 5)
+        self.assertEqual(len(state["gate"]["steps"]), 6)
         state = self.decide(run, selection=[])   # no element types ticked
         self.assertEqual(state["gate"]["step"], "library")
         state = self.decide(run)
@@ -788,7 +788,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(state["steps"]["migrate-shell"]["status"], "skipped", "AI is off, so it is skipped with the reason")
         self.assertEqual(state["status"], "completed")
 
-    def test_the_library_is_installed_from_the_registry_first_and_the_shipped_copy_is_the_fallback(self):
+    def test_the_library_is_installed_from_the_registry_and_the_shipped_copy_only_when_asked_for(self):
         from pod.agents import setup
         calls = []
 
@@ -799,6 +799,7 @@ class Pipeline(unittest.TestCase):
             return ""
 
         real, flag = setup.shell.check, os.environ.pop("POD_FAKE_BUILD")
+        os.environ["POD_USE_BUNDLED_LIBRARY"] = "1"  # without it the registry's refusal is the end of it (test_phases)
         setup.shell.check = fake_check
         said = []
         real_say, setup.shell.say = setup.shell.say, said.append
@@ -811,6 +812,7 @@ class Pipeline(unittest.TestCase):
         finally:
             setup.shell.check, setup.shell.say = real, real_say
             os.environ["POD_FAKE_BUILD"] = flag
+            os.environ.pop("POD_USE_BUNDLED_LIBRARY", None)
         self.assertIn("--save-exact", calls[0], "the version is pinned in package.json")
         self.assertTrue(spec.startswith("./vendor/"), "the shipped copy is used when the registry says no")
         self.assertTrue(any("npm registry" in line for line in said), "and the person is told why")
@@ -914,7 +916,7 @@ class Pipeline(unittest.TestCase):
         self.decide(run)
         self.decide(run, selection=["button"])
         state = self.decide(run)              # library
-        first = "migrate-src_app_b_b_component"
+        first = "migrate-src_app_b_b_component_p1"
         self.assertEqual([c["key"] for c in state["components"]], [first, HOME, INLINE])
         self.assertEqual(state["gate"]["step"], first, "components are migrated one at a time")
         clone = store.WORK / run / "ui" / "src" / "app"

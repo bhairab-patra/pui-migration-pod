@@ -17,6 +17,8 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from .. import guard, shell, store, tables
+from .. import phases
+from . import parity
 
 
 
@@ -27,10 +29,14 @@ def provider() -> str:
     return os.environ.get("LLM_PROVIDER", "anthropic").strip().lower()
 
 
-def model() -> str:
+def model(light: bool = False) -> str:
+    """`light`: forms and ordinary components are routine, so a smaller, faster model does them (POD_MODEL_LIGHT).
+    The shell, tables, dialogs and every repair use the main model."""
     # Bedrock model ids differ per account and region, so there is no default for them.
     if provider() == "bedrock":
-        return os.environ.get("ANTHROPIC_MODEL", "")
+        return (light and os.environ.get("POD_MODEL_LIGHT")) or os.environ.get("ANTHROPIC_MODEL", "")
+    if light:
+        return os.environ.get("POD_MODEL_LIGHT") or "claude-sonnet-5-5"
     return os.environ.get("POD_MODEL") or os.environ.get("ANTHROPIC_MODEL") or "claude-opus-5-5"
 
 SYSTEM = """You migrate Angular templates to the platform UI library.
@@ -98,22 +104,26 @@ def available() -> tuple[bool, str]:
 
 
 def _ask(task: str, app: Path, paths: list[str], catalog: dict, focus: list[str] | None = None,
-         effort: str = "medium", max_tokens: int = 16000, system: str | None = None, schema: type[BaseModel] = Edits):
+         effort: str = "medium", max_tokens: int = 16000, system: str | None = None, schema: type[BaseModel] = Edits,
+         light: bool = False):
     try:
         try:
-            return _ask_once(task, app, paths, catalog, focus, effort, max_tokens, system, schema)
+            return _ask_once(task, app, paths, catalog, focus, effort, max_tokens, system, schema, light)
         except RuntimeError as error:
             if "(max_tokens)" in str(error) and max_tokens < 64000:
                 # The answer (thinking included) was cut off by the size limit: ask again with room for twice as much.
                 shell.say("AI agent: the answer was cut off by the size limit, asking again with a larger limit")
                 return _ask_once(task + "\nKeep the answer compact: no comments or sample data beyond what is needed.",
-                                 app, paths, catalog, focus, "medium", min(max_tokens * 2, 64000), system, schema)
+                                 app, paths, catalog, focus, "medium", min(max_tokens * 2, 64000), system, schema, light)
             if "no usable answer (end_turn)" not in str(error):
                 raise
             shell.say("AI agent: the answer could not be read, asking once more")
-            return _ask_once(task, app, paths, catalog, focus, effort, max_tokens, system, schema)
+            return _ask_once(task, app, paths, catalog, focus, effort, max_tokens, system, schema, light)
     except Exception as error:
         text = str(error)
+        if light and getattr(error, "status_code", None) in (400, 404) and "model" in text.lower():
+            shell.say(f"AI agent: the light model ({model(True)}) is not available here; using the main model instead")
+            return _ask(task, app, paths, catalog, focus, effort, max_tokens, system, schema, light=False)
         if getattr(error, "status_code", None) in (401, 403) or "security token" in text or "ExpiredToken" in text:
             hint = ("Your AWS sign-in is invalid or has expired (temporary AWS keys last a few hours). Sign in again, for example "
                     "`aws sso login`, or refresh the keys in ~/.aws/credentials, then press Run again." if provider() == "bedrock"
@@ -200,7 +210,7 @@ def ask_edits(task: str, app: Path, paths: list[str], catalog: dict, focus: list
 
 
 def _ask_once(task: str, app: Path, paths: list[str], catalog: dict, focus, effort: str, max_tokens: int,
-              system: str | None = None, schema: type[BaseModel] = Edits):
+              system: str | None = None, schema: type[BaseModel] = Edits, light: bool = False):
     import anthropic
 
     if _budget_left() <= 0:
@@ -219,7 +229,7 @@ def _ask_once(task: str, app: Path, paths: list[str], catalog: dict, focus, effo
     body = ("".join(f"<file path=\"{p}\">\n{c}\n</file>\n" for p, c in contents.items())
             + f"\n{task}" + (CHANGES_HOW if schema is Edits else ""))
     pictures = [{"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}} for kind, data in IMAGES.get()]
-    options = {"model": model(), "max_tokens": max_tokens, "system": system or SYSTEM,
+    options = {"model": model(light), "max_tokens": max_tokens, "system": system or SYSTEM,
                "thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
     cache = os.environ.get("POD_AI_CACHE", "1") != "0"
     # The catalog is the same on every call of a run, so it is cached: later calls pay a tenth for it.
@@ -375,6 +385,9 @@ COMPONENT_RULES = """Migrate EVERY element listed below to the platform UI libra
   buttons did); a dialog with its own content or form becomes pui-lib-modal or pui-lib-form-dialog; an error message
   shown as a dialog or snackbar (MatSnackBar, toastr) becomes ToastService with one pui-lib-toast-container. The code
   that opened the old dialog (MatDialog.open, a service) changes in the same answer so every caller keeps working.
+- Nothing a person could do before may stop working. Every method the old template called must still be called (from the
+  library component's output that replaces the event). If the old element does something the library component cannot (see
+  the behaviour contract below the element list), do NOT convert that element: put it in `kept` and say which behaviour.
 - For every listed element you do not convert, add one entry to `kept` with the file, the element name exactly as listed
   and a short reason. Never invent an input, output or type."""
 
@@ -394,7 +407,9 @@ def _component_request(app: Path, paths: list[str], items: list[dict], catalog: 
     listing = "\n".join(f"- {file}: {element} -> {replacement}, lines {', '.join(map(str, lines))}"
                         for (file, element, replacement), lines in wanted.items())
     focus = sorted({w for i in items for w in _focus(i["element"], i["replacement"])})
-    effort = "low" if all(i["element"] in SIMPLE for i in items) else "medium"
+    # forms and ordinary components (phases 1 and 2) are routine: the light model, little thinking. Tables, dialogs: the main one.
+    light = all(phases.of(i["element"]) != phases.DATA for i in items) and not insist
+    effort = "low" if light or all(i["element"] in SIMPLE for i in items) else "medium"
     rules = COMPONENT_RULES + (f"\n\n{INSIST}" if insist else "")
     grids = [i for i in items if i["element"] in TABLE_ELEMENTS]
     if grids:  # each table was looked at first: what it does decides which library table it becomes
@@ -402,7 +417,15 @@ def _component_request(app: Path, paths: list[str], items: list[dict], catalog: 
         shell.say("Table analysis:\n" + analysis)
         listing += ("\n\nTable analysis (made by the pod from what each table does; use the library table it names unless "
                     f"the code clearly needs another):\n{analysis}")
-    return _ask(f"{rules}\n\nElements:\n{listing}", app, paths, catalog, focus=focus, effort=effort, max_tokens=32000)
+    try:  # what these files do today, so the answer can be held to it (and the validation agent checks it afterwards)
+        contract = parity.contract(app, paths, catalog)
+    except Exception as error:
+        contract = ""
+        shell.say(f"Behaviour contract could not be made: {str(error)[-120:]}")
+    if contract:
+        listing += ("\n\nBehaviour contract (found in the current code by the validation agent; every line must still be true "
+                    f"after your change):\n{contract}")
+    return _ask(f"{rules}\n\nElements:\n{listing}", app, paths, catalog, focus=focus, effort=effort, max_tokens=32000, light=light)
 
 
 # Answers being prepared ahead of their step: (run, hash of exactly what was sent) -> {"done": Event, "edits": ...}

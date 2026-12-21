@@ -12,8 +12,8 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from . import apply, coverage, guard, indexer, shell, store
-from .agents import dependency, discovery, inventory, llm, setup, verify, web
+from . import apply, cache, coverage, guard, indexer, phases, shell, store
+from .agents import dependency, discovery, inventory, llm, packages, setup, validate, verify, web
 
 # Element types the codemod can migrate on its own, in the order they run.
 CODEMOD = ["button", "input", "textarea"]
@@ -79,7 +79,9 @@ def _learn(state, step: dict) -> None:
     """Remember what the AI agent looked at and kept, so an unchanged file is not sent to it again."""
     details = step["details"]
     if details.get("reviewed"):
-        coverage.remember(state["source"], _app(state), details["reviewed"], details.get("kept") or [], indexer.latest())
+        phase = details.get("phase")
+        coverage.remember(state["source"], _app(state), details["reviewed"], details.get("kept") or [], indexer.latest(),
+                          only=(lambda e: phases.of(e) == phase) if phase else None)
 
 
 def _record(state, name: str, status: str, **extra):
@@ -247,7 +249,9 @@ def _plan(state: RunState):
         steps = [f"Install {setup.LIBRARY}@{version} with npm and set up its styles",
                  "Migrate the app shell (header, menu, layout): the entry point comes first",
                  "Update every icon, the breadcrumb and the loaders to the platform UI icons, breadcrumb and spinner",
-                 "Migrate the other components one by one (dialogs first, tables last: each table is analysed first)",
+                 "Migrate in phases, each built and checked before the next: P1 forms (buttons, inputs, selects, radios), "
+                 "P2 other components (cards, tabs, menus), P3 tables and dialogs (each table is analysed first)",
+                 "Remove the old UI packages, styles and fonts nothing uses any more (Material theme, icon font, ...)",
                  "Remove the dead code this made unused and format the changed files"]
     answer = _gate(state, "plan", "Choose what to migrate", options=options, hops=hops, steps=steps,
                    canMigrate=True, note=note, agent=web.AGENTS[framework],
@@ -273,13 +277,21 @@ def _prepare(state: RunState):
     if (app / "package.json").exists() or state["profile"]["framework"] != "html":  # plain HTML may have no packages
         setup.install(app, log, **({"legacy": True} if web.is_web(state["profile"]["framework"]) else {}))
     shell.discard(Path(state["repo"]))
-    baseline = verify.run(app, _dir(state), "baseline", **_technology(state))
-    if not baseline["ok"]:
-        raise RuntimeError("The app does not build before any change, so nothing can be verified:\n" + baseline["buildError"])
+    reused = None if os.environ.get("POD_FAKE_BUILD") else cache.restore_baseline(app, _dir(state))
+    if reused:  # the same code was built and captured before: nothing to build or capture again
+        baseline = reused
+        shell.say("Baseline: this exact code was built and captured before; those results are reused")
+    else:
+        baseline = verify.run(app, _dir(state), "baseline", **_technology(state))
+        if not baseline["ok"]:
+            raise RuntimeError("The app does not build before any change, so nothing can be verified:\n" + baseline["buildError"])
+        if not os.environ.get("POD_FAKE_BUILD"):
+            cache.save_baseline(app, _dir(state), baseline)
     store.write_json(_dir(state) / "verify-baseline.json", baseline)
     blank = sum(p["blank"] for p in baseline["pages"])
     note = f"; {blank} pages render blank without a back end or sign-in" if blank else ""
-    return {"baseline": baseline}, "passed", f"app builds; {len(baseline['pages'])} pages captured{note}"
+    return {"baseline": baseline}, "passed", (f"app builds; {len(baseline['pages'])} pages captured{note}"
+                                                + (" (reused: the code is unchanged since an earlier run)" if reused else ""))
 
 
 def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
@@ -292,15 +304,23 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
         store.update_state(state["run_id"], current=key, status="running")
         _record(state, key, "running", title=title)
         try:
+            if not os.environ.get("POD_FAKE_BUILD") and (app / "package.json").exists() and not (app / "node_modules").exists():
+                # another run took this one's packages (see cache.restore_packages), or they were never installed
+                setup.install(app, run_dir / "logs" / "install.log", **({"legacy": True} if web.is_web(state["profile"]["framework"]) else {}))
             details = work() or {}
             framework = state["profile"]["framework"]
-            result = verify.run(app, run_dir, key, state.get("baseline"), **_technology(state))
+            def check():  # build, page checks, and the validation agent: is everything still possible that was before?
+                found = verify.run(app, run_dir, key, state.get("baseline"), **_technology(state))
+                # The template comparison reads Angular templates; React and plain HTML get the page checks (runtime) only.
+                return found if web.is_web(framework) else validate.attach(found, repo, indexer.latest())
+
+            result = check()
             attempts = 3 if state.get("allow_ai") and llm.available()[0] else 0
             last_error = None
-            for attempt in range(1, attempts + 1):  # each fix can uncover the next compile error
+            for attempt in range(1, attempts + 1):  # each fix can uncover the next compile error, or the next lost behaviour
                 if result["ok"]:
                     break
-                error_now = result["buildError"] or "\n".join(result["newConsoleErrors"])
+                error_now = verify.problems(result)
                 if error_now == last_error:  # the last fix changed nothing that matters: stop paying for the same answer
                     shell.say("AI agent: the same error is still there, so it stops trying")
                     break
@@ -311,12 +331,24 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
                 templates = [c.removesuffix(".ts") + ".html" for c in changed if c.endswith(".ts")]
                 system = web.system_prompt(framework, state["profile"].get("installedVersion") or state["profile"].get("declaredVersion")) \
                     if web.is_web(framework) else None
-                llm.repair(app, sorted(set(changed + templates)),
-                           result["buildError"] or "\n".join(result["newConsoleErrors"]), indexer.latest(),
+                llm.repair(app, sorted(set(changed + templates)), error_now, indexer.latest(),
                            *([system] if system else []))
                 if system:
                     web.check(app, changed, indexer.latest())
-                result = verify.run(app, run_dir, key, state.get("baseline"), **_technology(state))
+                result = check()
+            if not result["ok"] and not result["buildError"] and validate.failing_units(result):
+                # Still lost after the repairs (or no AI agent): put those components back as they were. The app keeps
+                # working exactly as before, and the review page says what stayed and why.
+                put_back = validate.restore(repo, result)
+                if put_back:
+                    shell.say("Validation agent: behaviour that has no equivalent would be lost; put back as before: " + ", ".join(put_back))
+                    store.audit(state["run_id"], "validation_restored", step=key, files=put_back)
+                    result = check()
+                    result.setdefault("parity", {"findings": [], "proved": [], "unverified": []})["restored"] = put_back
+                    details.setdefault("aiNotes", []).append(
+                        "Validation agent: kept the original code of " + ", ".join(put_back)
+                        + " because converting it would have lost behaviour the library does not have.")
+                    details["validationRestored"] = put_back
         except shell.Skipped:
             control = shell.CURRENT.get()
             control.skipping = False  # so the clean-up below is not skipped as well
@@ -326,6 +358,9 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
             # Nothing can follow a skipped library or upgrade step, so the run ends there.
             return {"stop": True} if key.startswith("library") else {}
         except Exception as error:
+            import traceback
+            where = traceback.extract_tb(error.__traceback__)[-1]  # the raising line, so a crash is findable from the log
+            shell.say(f"Step crashed in {Path(where.filename).name}:{where.lineno} ({where.name}): {error}")
             details, result = {}, {"ok": False, "buildError": str(error)[-3000:], "pages": [], "newConsoleErrors": [], "note": None}
         step = {"key": key, "title": title, "details": details, "verification": result,
                 "diff": shell.diff(repo)[:200_000], "decided": False}
@@ -336,7 +371,7 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
         store.write_json(step_file, step)
 
     if not step["verification"]["ok"]:
-        reason = step["verification"]["buildError"] or "; ".join(step["verification"]["newConsoleErrors"])
+        reason = verify.problems(step["verification"])
         if key.startswith(("upgrade", "library")):
             # Nothing can follow without this step, so stop here and let the person retry it.
             step_file.unlink()
@@ -394,8 +429,15 @@ def _change(state: RunState, key: str, title: str, message: str, work) -> dict:
 
 def _summary(step: dict) -> str:
     details = step["details"]
+    if details.get("validationRestored"):
+        return (f"{(details.get('summary') or _plain_summary(details))}; kept as before by the validation agent: "
+                f"{', '.join(details['validationRestored'])}")[:600]
     if details.get("summary"):
         return details["summary"]
+    return _plain_summary(details)
+
+
+def _plain_summary(details: dict) -> str:
     if "converted" in details:
         return f"{details['converted']} converted" + (f", {details['left']} kept (see why in the inventory)" if details["left"] else "")
     if "aiNotes" in details and not details.get("replaced"):
@@ -476,6 +518,11 @@ def _run_codemod(state, app: Path | None = None, **options) -> dict:
         "angularMajor": _angular_major(state), **options}))
 
 
+def _id(component: dict) -> str:
+    """What the queue holds: a file can be in the plan once per phase, so the file alone is not enough."""
+    return component.get("id") or component["path"]
+
+
 def _component_key(path: str) -> str:
     return "migrate-" + re.sub(r"[^A-Za-z0-9]+", "_", path.removesuffix(".ts")).strip("_")
 
@@ -486,8 +533,9 @@ LOADERS, LOADERS_KEY = "@loaders", "migrate-loaders"            # then the loadi
 BREADCRUMB, BREADCRUMB_KEY = "@breadcrumb", "migrate-breadcrumb"  # ... the breadcrumb ...
 ICONS, ICONS_KEY = "@icons", "migrate-icons"                    # ... every icon ...
 CLEANUP, CLEANUP_KEY = "@cleanup", "migrate-cleanup"            # ... and, after every component, the dead code and the format
-COMMON = (SHELL, LOADERS, BREADCRUMB, ICONS, CLEANUP)
-REVIEWED_ALWAYS = {SHELL_KEY, LOADERS_KEY, BREADCRUMB_KEY, CLEANUP_KEY}  # never approved by 'approve all'
+PACKAGES, PACKAGES_KEY = "@packages", "migrate-packages"        # ... the old UI packages, styles and fonts nothing uses any more ...
+COMMON = (SHELL, LOADERS, BREADCRUMB, ICONS, PACKAGES, CLEANUP)
+REVIEWED_ALWAYS = {SHELL_KEY, LOADERS_KEY, BREADCRUMB_KEY, PACKAGES_KEY, CLEANUP_KEY}  # never approved by 'approve all'
 # What each AI common step looks for, what it must leave behind, and the library parts it may use.
 AI_COMMON = {
     LOADERS: {"key": LOADERS_KEY, "title": "Update the loaders to the platform UI spinner", "marker": "pui-lib-spinner",
@@ -530,8 +578,8 @@ def _shell_info(state) -> dict | None:
 LAYOUT_ELEMENTS = {"header", "nav", "aside", "class:sidebar", "footer"}
 
 
-def _pending(state, shell_files: set[str], app: Path | None = None) -> dict[str, list[dict]]:
-    """Per component, every element that still has a library component to move to."""
+def _pending(state, shell_files: set[str], app: Path | None = None, phase: int | None = None) -> dict[str, list[dict]]:
+    """Per component, every element that still has a library component to move to (of one phase, when given)."""
     app = app or _app(state)
     codemod_types = {e for t in CODEMOD for e in ELEMENTS[t]}
     chosen = {e for t in state.get("types") or [] for e in ELEMENTS[t]}
@@ -541,13 +589,15 @@ def _pending(state, shell_files: set[str], app: Path | None = None) -> dict[str,
             continue  # unticked at the plan screen
         if item["element"] in LAYOUT_ELEMENTS and item["file"] in shell_files:
             continue  # the app shell step takes care of it
+        if phase and phases.of(item["element"]) != phase:
+            continue
         found.setdefault(coverage.component_of(app, item["file"]), []).append(item)
     return found
 
 
-def _unchanged_since_review(state) -> set[str]:
-    """Files the AI agent already converted as far as it could, and that have not changed since."""
-    return set(coverage.reviewed(state["source"], _app(state)))
+def _unchanged_since_review(state) -> dict[str, dict[str, str]]:
+    """file -> elements the AI agent already looked at and kept, for files that have not changed since."""
+    return coverage.reviewed(state["source"], _app(state))
 
 
 def _plan_web(state) -> list[dict]:
@@ -559,7 +609,7 @@ def _plan_web(state) -> list[dict]:
     reviewed = _unchanged_since_review(state)
     for plan in analysis["files"]:
         path = plan["path"]
-        if path in reviewed:
+        if path in reviewed and all(i["element"] in reviewed[path] for i in plan["items"]):
             continue
         items = [i for i in plan["items"] if not (i["element"] in LAYOUT_ELEMENTS and path in analysis["shellFiles"])]
         if items:
@@ -609,22 +659,33 @@ def _plan_components(state) -> list[dict]:
         files = _common_files(_app(state), spec)
         if files:
             found.append({"key": spec["key"], "path": path, "common": path[1:], "files": files, "replaced": 0, "left": 0, "title": spec["title"]})
-    pending = _pending(state, set((shell_info or {}).get("files") or []))
+    shell_files = set((shell_info or {}).get("files") or [])
     reviewed = _unchanged_since_review(state)
 
-    def rank(path: str) -> int:  # dialogs first (their callers change with them), tables last: they are the biggest
-        elements = {i["element"] for i in pending.get(path, [])}
+    def rank(path: str, elements: set) -> int:  # dialogs first (their callers change with them), tables last: they are the biggest
         if elements & {"mat-dialog", "class:modal"} or re.search(r"dialog|modal|confirm", path, re.I):
             return 0
         return 2 if elements & TABLES else 1
 
-    for path in sorted(set(report["components"]) | set(pending), key=lambda p: (rank(p), p)):
-        codemod = (report["components"].get(path) or {}).get("replaced", 0)
-        items = pending.get(path, [])
-        if not codemod and all(i["file"] in reviewed for i in items):
-            continue  # nothing new here since the last run: not sent to the AI agent again
-        found.append({"key": _component_key(path), "path": path, "title": f"Migrate {Path(path).stem} ({Path(path).parent.as_posix()})",
-                      "replaced": max(codemod, len(items)), "left": 0, "codemod": codemod})
+    # One pass over the app per phase (forms, then the other components, then tables and dialogs). A phase is finished,
+    # built and page-checked before the next starts, so the app runs after every phase.
+    for phase in (phases.FORMS, phases.COMPONENTS, phases.DATA):
+        pending = _pending(state, shell_files, phase=phase)
+        names = set(pending)
+        if phase == phases.FORMS:  # the codemod (buttons, inputs, text areas) belongs to the forms phase
+            names |= set(report["components"])
+        order = sorted(names, key=lambda p: (rank(p, {i["element"] for i in pending.get(p, [])}), p))
+        for path in order:
+            codemod = (report["components"].get(path) or {}).get("replaced", 0) if phase == phases.FORMS else 0
+            items = pending.get(path, [])
+            if not codemod and all(i["element"] in reviewed.get(i["file"], {}) for i in items):
+                continue  # nothing new here since the last run: not sent to the AI agent again
+            found.append({"key": _component_key(path) + f"_p{phase}", "id": f"{path}#p{phase}", "path": path, "phase": phase,
+                          "title": f"{phases.name(phase)}: {Path(path).stem} ({Path(path).parent.as_posix()})",
+                          "replaced": max(codemod, len(items)), "left": 0, "codemod": codemod})
+    if found and packages.installed(_app(state)):  # decided when it runs: only what nothing uses any more is removed
+        found.append({"key": PACKAGES_KEY, "path": PACKAGES, "common": "packages", "replaced": 0, "left": 0, "codemod": 1,
+                      "title": "Remove the old UI packages, styles and fonts nothing uses any more"})
     if enabled("cleanup") and found:
         found.append({"key": CLEANUP_KEY, "path": CLEANUP, "common": "cleanup", "replaced": 0, "left": 0, "codemod": 1,
                       "title": "Remove dead code and format the code"})
@@ -692,6 +753,9 @@ def _migrate_common(state: RunState, info: dict, catalog: dict) -> dict:
     """The steps every app needs after the app shell: icons, the breadcrumb, loading indicators; dead code at the end."""
     if info["path"] == CLEANUP:
         return _cleanup(state, info, catalog)
+    if info["path"] == PACKAGES:
+        return _change(state, PACKAGES_KEY, info["title"], "chore: remove the old UI packages, styles and fonts",
+                       lambda: packages.run(_app(state), _dir(state) / "logs" / "packages.log"))
     if info["path"] == ICONS:
         def icons():
             report = _run_codemod({**state, "types": []}, icons=True)
@@ -735,7 +799,7 @@ def _dialog_callers(app: Path, component: str, items: list[dict]) -> list[str]:
 def _convert_by_rule(state, app: Path, info: dict, path: str, shell_files: set[str], use_ai: bool):
     """The free part of a component: the codemod. Returns its report, what is left and the files the AI agent needs."""
     report = _run_codemod(state, app, only=path) if info.get("codemod", 1) else {"replaced": [], "skipped": [], "components": {}}
-    left = _pending(state, shell_files, app).get(path, [])
+    left = _pending(state, shell_files, app, info.get("phase")).get(path, [])
     paths = sorted({path, *(i["file"] for i in left)} | set(_dialog_callers(app, path, left))) if left and use_ai else []
     return report, left, paths
 
@@ -751,10 +815,13 @@ def _prefetch(state, components: list[dict]) -> None:
         shutil.rmtree(copy, ignore_errors=True)
         shutil.copytree(_app(state), copy, ignore=shutil.ignore_patterns("node_modules", "dist", ".angular", ".pod-dist", ".git", "target"))
         shell_files = set((_shell_info(state) or {}).get("files") or [])
-        jobs = []
+        jobs, first = [], set()
         for info in components:
             if info.get("shell") or info.get("common"):
                 continue
+            if info["path"] in first:  # a later phase of a file that an earlier phase changes first: its answer would be stale
+                continue
+            first.add(info["path"])
             _, left, paths = _convert_by_rule(state, copy, info, info["path"], shell_files, True)
             if left:
                 jobs.append((paths, left))
@@ -774,9 +841,12 @@ def _migrate(state: RunState):
         store.update_state(state["run_id"], components=components)
         shell.say(f"{len(components)} components to migrate: " + ", ".join(c["path"] for c in components[:12]))
         _prefetch(state, components)
-        return {"queue": [c["path"] for c in components], "queue_built": True}
-    path = state["queue"][0]
-    info = next(c for c in store.read_json(_dir(state) / "state.json")["components"] if c["path"] == path)
+        return {"queue": [_id(c) for c in components], "queue_built": True}
+    wanted = state["queue"][0]
+    info = next(c for c in store.read_json(_dir(state) / "state.json")["components"] if _id(c) == wanted)
+    path = info["path"]
+    if info.get("phase"):
+        shell.say(f"=== {phases.name(info['phase'])}: {info['title'].split(': ', 1)[-1]}")
     catalog = indexer.latest()
     if web.is_web(state["profile"]["framework"]) or path in COMMON:
         work_on = _migrate_web if web.is_web(state["profile"]["framework"]) else \
@@ -789,7 +859,7 @@ def _migrate(state: RunState):
     shell_files = set((_shell_info(state) or {}).get("files") or [])
     use_ai = bool(state.get("allow_ai")) and llm.available()[0]
     if not use_ai and not info.get("codemod", 1):
-        wanted = Counter(i["element"] for i in _pending(state, shell_files).get(path, []))
+        wanted = Counter(i["element"] for i in _pending(state, shell_files, phase=info.get("phase")).get(path, []))
         _record(state, info["key"], "skipped", title=info["title"],
                 summary="not migrated: " + ", ".join(f"{n} x {e}" for e, n in wanted.items())
                         + " can only be converted by the AI agent, which is off or not ready for this run. "
@@ -798,21 +868,21 @@ def _migrate(state: RunState):
         return {"queue": state["queue"][1:]}
 
     def work():
-        before = len(_pending(state, shell_files).get(path, []))
+        before = len(_pending(state, shell_files, phase=info.get("phase")).get(path, []))
         report, left, paths = _convert_by_rule(state, app, info, path, shell_files, use_ai)
         if left and use_ai:
             files = sorted({i["file"] for i in left})
             edits = llm.migrate_component(app, paths, left, catalog, run_id=state["run_id"])
             notes, kept = list(edits.notes), [k.model_dump() for k in edits.kept]
-            left = _pending(state, shell_files).get(path, [])
+            left = _pending(state, shell_files, phase=info.get("phase")).get(path, [])
             tables = [i for i in left if i["element"] in TABLES]
             if tables:
                 shell.say(f"AI agent: {len(tables)} table(s) still there, asking once more")
                 again = llm.migrate_component(app, paths, tables, catalog, insist=True)
                 notes += again.notes
                 kept = [k for k in kept if k["element"] not in TABLES] + [k.model_dump() for k in again.kept]
-                left = _pending(state, shell_files).get(path, [])
-            report.update(aiNotes=notes, reviewed=files, kept=kept)
+                left = _pending(state, shell_files, phase=info.get("phase")).get(path, [])
+            report.update(aiNotes=notes, reviewed=files, kept=kept, phase=info.get("phase"))
         why = {(k["file"], k["element"]): k["reason"] for k in report.get("kept", [])}
         codemod_why = {(s["file"], s["line"]): s["reason"] for s in report["skipped"]}
         report["skipped"] = [{"file": i["file"], "line": i["line"], "type": i["element"],
@@ -857,7 +927,7 @@ def replan(state: dict, files: list[str] | None) -> dict:
         shell_files = set((_shell_info(state) or {}).get("files") or []) if not web.is_web(framework) else set()
         found = [c for c in found if c["path"] in names or (c.get("shell") and shell_files & set(files))
                  or (c.get("common") and set(c.get("files") or []) & set(files))]
-    if all(c.get("common") == "cleanup" for c in found):
+    if all(c.get("common") in ("cleanup", "packages") for c in found):
         found = []  # only the clean-up is left: with no new work before it there is nothing new for it to clean
     waiting = 0
     if not (state.get("allow_ai") and llm.available()[0]):  # only queue what the rule-based codemod can still do
@@ -869,8 +939,8 @@ def replan(state: dict, files: list[str] | None) -> dict:
         if before and before.get("status") == "committed":
             component["previous"] = before
         (_dir(state) / f"step-{component['key']}.json").unlink(missing_ok=True)
-    paths = {c["path"] for c in found}
-    components = [c for c in record.get("components") or [] if c["path"] not in paths] + found
+    paths = {_id(c) for c in found}
+    components = [c for c in record.get("components") or [] if _id(c) not in paths] + found
     note = (f"Continuing with {len(found)} component(s)." if found else
             "Nothing new to do. Items the AI agent kept are tried again with 'Try again' on their file.")
     if waiting:
@@ -879,7 +949,7 @@ def replan(state: dict, files: list[str] | None) -> dict:
     shell.say(note)
     _count(state)
     _prefetch(state, found)
-    return {**state, "queue": [c["path"] for c in found], "goto": "migrate" if found else "finish", "stop": False}
+    return {**state, "queue": [_id(c) for c in found], "goto": "migrate" if found else "finish", "stop": False}
 
 
 def _keep_earlier(state, info: dict) -> None:
@@ -902,6 +972,7 @@ def _finish(state: RunState):
     apply.sync(run_id)
     if state.get("repo") and state.get("profile"):
         _count(state)
+        cache.stamp(_app(state))  # node_modules matches the package files as the run left them: a later run can use it
     try:  # your folder must install and build, not only the pod's private copy
         record = store.read_json(_dir(state) / "state.json")
         head = shell.git(Path(state["repo"]), "rev-parse", "HEAD") if state.get("repo") else None
@@ -913,6 +984,11 @@ def _finish(state: RunState):
         raise
     except Exception as error:
         shell.say(f"Could not check your folder: {str(error)[-300:]}")
+    try:  # what was proved, lost, fixed and not checked, for the whole run
+        record = validate.report(run_id)
+        store.update_state(run_id, validation=record["totals"])
+    except Exception as error:
+        shell.say(f"Could not write the validation report: {str(error)[-200:]}")
     stopped = state.get("stop")
     store.update_state(run_id, status="stopped" if stopped else "completed", current="done", gate=None)
     store.audit(run_id, "run_stopped" if stopped else "run_completed")

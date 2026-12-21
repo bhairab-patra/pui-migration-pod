@@ -1,9 +1,9 @@
 import { barBusyCss, barCss, contentCss, equalCenterCss, equalCss } from './content-css';
 import { Help } from './help';
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, signal, provideZonelessChangeDetection } from '@angular/core';
+import { Component, computed, effect, signal, provideZonelessChangeDetection } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { BadgeComponent, ButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, ModalComponent, FileUploadButtonComponent, PuiSelectComponent, PuiTextareaComponent, PuiTableComponent, PuiTabsComponent, SpinnerComponent, TableColumn, TabItem, UploadProgressComponent } from '@solifi/platform-ui-lib';
+import { TooltipComponent, BadgeComponent, ButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, ModalComponent, FileUploadButtonComponent, PuiSelectComponent, PuiTextareaComponent, PuiTableComponent, PuiTabsComponent, SpinnerComponent, TableColumn, TabItem, UploadProgressComponent } from '@solifi/platform-ui-lib';
 
 const STEP_NAMES: Record<string, string> = {
   'switch-library': 'Switch library',
@@ -13,7 +13,7 @@ const STEP_NAMES: Record<string, string> = {
 
 @Component({
   selector: 'app-root',
-  imports: [PuiSelectComponent, PuiTextareaComponent, FileUploadButtonComponent, ModalComponent, PuiTabsComponent, Help, BadgeComponent, ButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, PuiTableComponent, SpinnerComponent, UploadProgressComponent, DecimalPipe],
+  imports: [TooltipComponent, PuiSelectComponent, PuiTextareaComponent, FileUploadButtonComponent, ModalComponent, PuiTabsComponent, Help, BadgeComponent, ButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, PuiTableComponent, SpinnerComponent, UploadProgressComponent, DecimalPipe],
   templateUrl: './app.html',
 })
 class App {
@@ -61,6 +61,8 @@ class App {
   readonly data = signal<any>(null);
   readonly creating = signal(false);
   readonly sending = signal(false);
+  readonly deleting = signal<string[]>([]);  // runs being deleted in the background: their button spins, nothing else waits
+  readonly starting = signal(false);  // only the Start button of a new migration: Browse or Delete must not make it spin
   readonly error = signal('');
   readonly message = signal('');
   readonly selected = signal<string[]>([]);
@@ -90,7 +92,7 @@ class App {
   readonly files = computed(() => {
     const state = this.data()?.state;
     const marks: Record<string, [string, string]> = {
-      done: ['✔ done', 'passed'], kept: ['✔ done, some kept', 'waiting'], partial: ['◐ partly done', 'waiting'], todo: ['✖ not done', 'failed'],
+      done: ['✔ done', 'passed'], kept: ['✔ done, some kept', 'waiting'], partial: ['◐ partly done', 'waiting'], todo: ['not done', 'failed'],
     };
     return (state?.coverage?.files ?? []).map((f: any) => {
       const key = 'migrate-' + f.file.replace(/\.(html|ts)$/, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
@@ -153,6 +155,11 @@ class App {
   readonly shotTab = signal('');
   readonly shotKey = computed(() => { const s = this.shotSteps(); return s.some((x) => x.id === this.shotTab()) ? this.shotTab() : (s[s.length - 1]?.id ?? ''); });
   readonly shotPages = computed<any[]>(() => this.data()?.changes?.[this.shotKey()]?.verification?.pages ?? []);
+  /** The pages of the chosen step as small tabs: one page is shown at a time, however many there are. */
+  readonly shotPageTab = signal('');
+  readonly shotPageItems = computed<TabItem[]>(() => this.shotPages().map((p) => ({ id: p.route, label: p.route === '/' ? 'Home' : p.route })));
+  readonly shotPageKey = computed(() => { const s = this.shotPages(); return s.some((p) => p.route === this.shotPageTab()) ? this.shotPageTab() : (s[0]?.route ?? ''); });
+  readonly shotPage = computed<any>(() => this.shotPages().find((p) => p.route === this.shotPageKey()));
   readonly shotCount = computed(() => this.shotSteps().reduce((n, s) => n + Number(s.badge ?? 0), 0));
   readonly zoom = signal<{ src: string; title: string } | null>(null);
   shot(file: string, step?: string) { return `/api/runs/${this.data().state.runId}/shots/${step ? step + '/' : ''}${file}`; }
@@ -188,6 +195,12 @@ class App {
   private loading = false;
 
   constructor() {
+    // An information message goes away by itself after a few seconds (errors stay until dismissed).
+    effect((onCleanup) => {
+      if (!this.message()) return;
+      const timer = setTimeout(() => this.message.set(''), 7000);
+      onCleanup(() => clearTimeout(timer));
+    });
     this.refresh();
     setInterval(() => this.refresh(), 2500);
     setInterval(() => this.pollLog(), 1500);
@@ -301,6 +314,11 @@ class App {
     if (result?.folder) this.setG('folder', result.folder);
   }
 
+  async browseSource() {
+    const result = await this.post('/api/generate/pick-folder', {});
+    if (result?.folder) this.set('source', result.folder);
+  }
+
   async generate() {
     const result = await this.post('/api/generate', { ...this.genForm(), images: this.formImages() });
     if (result) {
@@ -378,9 +396,14 @@ class App {
   }
 
   async deleteGen(id: string) {
-    if (await this.post(`/api/generations/${id}/delete`, {})) {
-      this.gens.set(this.gens().filter((g) => g.runId !== id));
-      if (this.gen()?.runId === id) { this.gen.set(null); this.genSeen = ''; this.genCreating.set(true); }
+    this.deleting.update((l) => [...l, id]);
+    try {
+      if (await this.post(`/api/generations/${id}/delete`, {}, true)) {
+        this.gens.set(this.gens().filter((g) => g.runId !== id));
+        if (this.gen()?.runId === id) { this.gen.set(null); this.genSeen = ''; this.genCreating.set(true); }
+      }
+    } finally {
+      this.deleting.update((l) => l.filter((x) => x !== id));
     }
   }
 
@@ -396,10 +419,15 @@ class App {
     const ids = this.confirmDelete();
     this.confirmDelete.set([]);
     if (!ids.length) return;
-    const result = await this.post('/api/delete-runs', { runIds: ids });
-    if (!result) return;
-    this.chosen.update((list) => list.filter((id) => !ids.includes(id)));
-    await this.afterDelete(result.message);
+    this.deleting.update((l) => [...l, ...ids]);  // in the background: the page stays usable while the files are removed
+    try {
+      const result = await this.post('/api/delete-runs', { runIds: ids }, true);
+      if (!result) return;
+      this.chosen.update((list) => list.filter((id) => !ids.includes(id)));
+      await this.afterDelete(result.message);
+    } finally {
+      this.deleting.update((l) => l.filter((id) => !ids.includes(id)));
+    }
   }
 
   private async afterDelete(message: string) {
@@ -421,8 +449,13 @@ class App {
   }
 
   async start() {
-    const result = await this.post('/api/runs', this.form());
-    if (result) await this.open(result.runId);
+    this.starting.set(true);
+    try {
+      const result = await this.post('/api/runs', this.form());
+      if (result) await this.open(result.runId);
+    } finally {
+      this.starting.set(false);
+    }
   }
 
   decide(approved: boolean, all = false) {
@@ -454,8 +487,8 @@ class App {
     return response.json();
   }
 
-  private async post(url: string, body: object) {
-    this.sending.set(true);
+  private async post(url: string, body: object, background = false) {
+    if (!background) this.sending.set(true);
     this.error.set('');
     try {
       const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pod': '1' }, body: JSON.stringify(body) });
@@ -466,7 +499,7 @@ class App {
       this.error.set('The request did not reach the pod.');
       return null;
     } finally {
-      this.sending.set(false);
+      if (!background) this.sending.set(false);
     }
   }
 }

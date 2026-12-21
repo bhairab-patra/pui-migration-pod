@@ -37,12 +37,16 @@ The browser opens at http://127.0.0.1:8765. Keep the window open; Ctrl+C stops i
    table that fits: `pui-lib-table`, `pui-lib-data-table`, `pui-lib-expandable-table` or `pui-lib-editable-table`.
    The AI agent answers with small changes (a snippet and its replacement, or the first and last line of a block to
    replace), not whole files: far fewer output tokens, and a big component no longer hits the output limit.
-8. **Dead code and format** (last, no AI tokens, always reviewed): components, imports and members that were used before
+8. **Old UI packages, styles and fonts** (Angular, no AI tokens, always reviewed): `@angular/material`, `@angular/cdk`,
+   `@ng-bootstrap`, `primeng`, `ng-zorro-antd`, icon fonts and the like are removed from `package.json`, their theme from
+   `angular.json` and styles, and the icon font link from `index.html`, but only when nothing in `src/` (specs included) uses
+   them any more. A package still in use stays and is listed with the file that uses it.
+9. **Dead code and format** (last, no AI tokens, always reviewed): components, imports and members that were used before
    the migration and are not any more are removed (code that was already unused before is left alone), then the
    files the migration changed are formatted with the project's own prettier settings (or inferred ones).
-9. For each step: review the code changes, the left-over list and screenshots, then
+10. For each step: review the code changes, the left-over list and screenshots, then
    **Approve and apply to my folder** or **Reject**.
-10. When the run finishes, every approved change is already in your folder. Run `npm install` there
+11. When the run finishes, every approved change is already in your folder. Run `npm install` there
    to refresh `node_modules`. You can also download the patch. Any step can be rolled back, which also
    takes it out of your folder.
 
@@ -85,12 +89,51 @@ the project name, the prompt and the acceptance criteria.
 - Every created file is listed, and each changed file is copied first: **Undo everything it wrote** removes the new files and
   puts the changed ones back. The project and the library setup stay.
 
+## Validation agent: nothing that worked may stop working
+
+Building and screenshots cannot show that a `mat-table` still sorts, pages, filters and selects after it became a library
+table. The validation agent compares the app **before and after every step** and fixes what it finds.
+
+1. **Static parity** (Angular, no AI tokens). The old and new templates are parsed with the Angular compiler. Every event
+   handler the old template called, every two-way binding, form control, link and validation rule must still be there.
+   Every feature of the old third-party component is looked up in `catalog/capability-map.json`: the library component must
+   be bound with the input/output that carries it (`sortable` + `sortChange`, `selectable` + `selectionChange`, ...), or the
+   feature has no equivalent (footer row, frozen columns, drag and drop, `compareWith`, stepper ...) and the element must stay.
+2. **Runtime parity** (all technologies). The same page is used before and after: how many rows a table shows, and whether a
+   click on a header re-orders them, typing in the search box filters, the next-page button moves, a row checkbox selects.
+   Form fields, tabs, checkboxes, buttons and links are counted. A behaviour that worked before and does not now fails the step.
+3. **Fix, never just report.** The AI agent is given the exact lost behaviour and the library input that carries it (up to 3
+   tries). If it is still lost, or the AI agent is off, the component is **put back exactly as it was** and the review page says
+   which file stayed and why. Nothing is left broken.
+4. **Behaviour contract.** Before the AI agent converts a component it is told which methods the template calls and which
+   features the old element has, so it keeps them or leaves the element alone.
+5. **Report.** Every review page has a *Validation agent* section (lost / to check / proved / not tried). When the run ends,
+   `runs/<run>/validation-report.md` (also downloadable from the page) covers every step.
+
+Pages that need a back end or sign-in show no rows, so sorting and paging cannot be tried there: they are listed as *not tried*,
+never as passed. Put API answers, sign-in state and extra routes in `pod-validation.json` in the app folder:
+
+```json
+{ "routes": ["/users"], "storage": { "token": "test" },
+  "fixtures": [{ "url": "**/api/users**", "json": [{ "id": 1, "name": "Ann" }, { "id": 2, "name": "Bo" }] }] }
+```
+
+Already migrated by hand or in an earlier run? Compare the folder with its last commit (no build, no AI; exit code 1 when
+behaviour was lost, so it can run in CI):
+
+```powershell
+.\venv\Scripts\python -m pod validate C:\path\to\app
+```
+
+`POD_VALIDATE=0` turns the agent off. The full list of gaps found in this pod, and what is still open, is in [GAPS.md](GAPS.md).
+
 ## What the checks do and do not prove
 
 - A step fails and is rolled back if the app no longer builds, a page turns blank, or new console errors appear.
 - External requests are blocked during screenshots, so pages needing a back end or sign-in show little.
   **Click through those pages yourself before merging.**
-- Unit and end-to-end tests are not run or updated.
+- Unit and end-to-end tests of the app are not run or updated (open: see GAPS.md).
+- Clicks that save, delete or submit are never made by the page checks.
 
 ## What is migrated
 
@@ -137,6 +180,37 @@ run, because source code is sent to the provider.
 - **Amazon Bedrock:** copy `.env.example` to `.env`, set the model and region, and sign in with
   `aws configure` (or put keys in `.env`). The account needs model access in that region.
 - **Claude API:** `ant auth login`, or `ANTHROPIC_API_KEY`. Model: `POD_MODEL` (default `claude-opus-5-5`).
+- **Light model:** forms and ordinary components use `POD_MODEL_LIGHT` (default `claude-sonnet-5-5`) with little thinking; the app shell, tables, dialogs and every repair use the main model.
+
+## Order of a migration
+
+Each phase is finished, built and page-checked (and the validation agent run) before the next one starts, so the app runs after every phase.
+
+1. **P0 app shell:** navbar / toolbar / side menu (`mat-toolbar`, `mat-sidenav`, plain `<nav>`), first.
+2. **P1 forms:** buttons, inputs, text areas, selects, checkboxes, radios, switches, date pickers, autocomplete.
+3. **P2 components:** cards, tabs, menus, chips, tooltips, spinners, accordions, paginators and the rest.
+4. **P3 tables and dialogs.**
+5. Old UI packages removed, then dead code and formatting.
+
+## Repeat runs are quick
+
+What is unchanged is not done again (`pod/cache.py`; every result is keyed by a hash of exactly what it was made from):
+
+- **Packages:** a run that is already installed for the current `package.json` + lock file does not run `npm ci` again. A new run takes the
+  `node_modules` of an earlier *finished* run when it was installed from the same package files (a move, not a copy: copying tens of
+  thousands of files takes minutes on Windows).
+- **Baseline:** the build and page captures of code that has not changed since an earlier run are reused (`cache/baseline`).
+- **`npm audit`:** reused for a day for the same lock file.
+- **Already migrated:** components the AI agent looked at and kept, and files that are already on the library, are not sent again.
+
+The first run on an app pays full price. A changed file, `package.json` or lock file always means a fresh result.
+
+## The library comes from the registry
+
+The pod runs `npm install @solifi/platform-ui-lib@<version>`; it does not use `vendor/*.tgz`. Set `POD_LIBRARY_REGISTRY` in `.env`
+(otherwise the registry in the app's own lock file, or its `.npmrc`, is used) and sign in with npm. `POD_USE_BUNDLED_LIBRARY=1`
+installs the copy in `vendor/` instead, for offline use.
+
 
 Restart the pod after changing settings.
 

@@ -35,8 +35,8 @@
         </pui-lib-card>
         @if (r.status !== 'running') {
           <div class="cleanup">
-            <pui-lib-checkbox label="Select" [checked]="picked().includes(r.runId)" (checkedChange)="pick(r.runId, $event)"></pui-lib-checkbox>
-            <pui-lib-button size="sm" variant="tertiary-outline" [attr.aria-label]="'Delete run ' + r.runId" (buttonClick)="confirmDelete.set([r.runId])">Delete</pui-lib-button>
+            <pui-lib-checkbox label="Select" [disabled]="deleting().includes(r.runId)" [checked]="picked().includes(r.runId)" (checkedChange)="pick(r.runId, $event)"></pui-lib-checkbox>
+            <pui-lib-button size="sm" variant="tertiary-outline" [loading]="deleting().includes(r.runId)" [disabled]="deleting().includes(r.runId)" [attr.aria-label]="'Delete run ' + r.runId" (buttonClick)="confirmDelete.set([r.runId])">{{ deleting().includes(r.runId) ? 'Deleting…' : 'Delete' }}</pui-lib-button>
           </div>
         }
       </div>
@@ -62,7 +62,7 @@
         @if (g.status !== 'running') {
           <div class="cleanup">
             <span></span>
-            <pui-lib-button size="sm" variant="tertiary-outline" [attr.aria-label]="'Delete ' + g.runId" (buttonClick)="deleteGen(g.runId)">Delete</pui-lib-button>
+            <pui-lib-button size="sm" variant="tertiary-outline" [loading]="deleting().includes(g.runId)" [disabled]="deleting().includes(g.runId)" [attr.aria-label]="'Delete ' + g.runId" (buttonClick)="deleteGen(g.runId)">{{ deleting().includes(g.runId) ? 'Deleting…' : 'Delete' }}</pui-lib-button>
           </div>
         }
       </div>
@@ -80,8 +80,10 @@
 
   <main>
     @if (!loaded()) { <div class="loading"><pui-lib-spinner type="dots" label="Loading…"></pui-lib-spinner></div> }
-    @if (error()) { <pui-lib-card [customCss]="css" class="card" variant="critical" role="alert">{{ error() }}</pui-lib-card> }
-    @if (message()) { <pui-lib-card [customCss]="css" class="card" role="status">{{ message() }}</pui-lib-card> }
+    <div class="alerts" aria-live="polite">
+      @if (error()) { <div class="alert alert-error" role="alert"><span>{{ error() }}</span><button type="button" aria-label="Dismiss" (click)="error.set('')">✕</button></div> }
+      @if (message()) { <div class="alert alert-info" role="status"><span>{{ message() }}</span><button type="button" aria-label="Dismiss" (click)="message.set('')">✕</button></div> }
+    </div>
 
 @if (mode() === 'generate') {
 
@@ -240,21 +242,24 @@
         <p class="muted">The pod tests every change on its own copy first. Each change you approve is then written straight into your folder. No git branch is created and nothing is pushed.</p>
         @if (env() && !env().catalog) { <p class="error">The UI library is not indexed yet. See README.md, section Setup.</p> }
         <div class="grid">
-          <pui-lib-input label="Application folder or git URL" placeholder="C:\path\to\your-app" [required]="true" [value]="form().source" (valueChange)="set('source', $event)"></pui-lib-input>
+          <div class="pick">
+            <pui-lib-input label="Application folder or git URL" placeholder="C:\path\to\your-app" [required]="true" [value]="form().source" (valueChange)="set('source', $event)"></pui-lib-input>
+            <pui-lib-button variant="secondary" (buttonClick)="browseSource()">Browse…</pui-lib-button>
+          </div>
           <pui-lib-input label="Git branch (optional, git URLs only)" placeholder="current branch" [value]="form().branch" (valueChange)="set('branch', $event)"></pui-lib-input>
           <pui-lib-input label="UI folder (optional)" placeholder="found automatically" [value]="form().appDir" (valueChange)="set('appDir', $event)"></pui-lib-input>
         </div>
-        <details class="row"><summary>Options</summary>
-          <div class="row">
-            <pui-lib-checkbox label="Scan for vulnerabilities (sends package names to the npm registry)" [checked]="form().audit" (checkedChange)="set('audit', $event)"></pui-lib-checkbox>
-          </div>
-          <div class="row">
-            <pui-lib-checkbox label="Allow the AI agent (sends template and component code to the Claude API)" [checked]="form().allowAi" [disabled]="!env()?.ai.available" (checkedChange)="set('allowAi', $event)"></pui-lib-checkbox>
-          </div>
-          @if (env() && !env().ai.available) { <p class="muted">AI agent is off: {{ env().ai.detail }}. Rule-based migration still works.</p> }
-        </details>
+        <div class="options">
+          <pui-lib-tooltip text="Sends your package names to the npm registry to look for known vulnerabilities." position="right">
+            <pui-lib-checkbox label="Scan for vulnerabilities" [checked]="form().audit" (checkedChange)="set('audit', $event)"></pui-lib-checkbox>
+          </pui-lib-tooltip>
+          <pui-lib-tooltip text="Sends template and component code to the Claude API so it can convert what the rules cannot." position="right">
+            <pui-lib-checkbox label="Allow the AI agent" [checked]="form().allowAi" [disabled]="!env()?.ai.available" (checkedChange)="set('allowAi', $event)"></pui-lib-checkbox>
+          </pui-lib-tooltip>
+        </div>
+        @if (env() && !env().ai.available) { <p class="muted">AI agent is off: {{ env().ai.detail }}. Rule-based migration still works.</p> }
         <div class="row">
-          <pui-lib-button [loading]="sending()" [disabled]="!form().source" (buttonClick)="start()">Start</pui-lib-button>
+          <pui-lib-button [loading]="starting()" [disabled]="!form().source || sending()" (buttonClick)="start()">Start</pui-lib-button>
           @if (runs().length) { <pui-lib-button variant="tertiary-outline" (buttonClick)="creating.set(false)">Cancel</pui-lib-button> }
         </div>
       </pui-lib-card>
@@ -309,6 +314,24 @@
               <p class="error">{{ c.verification.buildError || c.verification.newConsoleErrors.join('\n') }}</p>
             } @else {
               <p><pui-lib-badge size="sm" [dot]="true" color="success">build and checks passed</pui-lib-badge> @if (c.verification.note) { <span class="muted">{{ c.verification.note }}</span> }</p>
+            }
+            @if (c.verification.parity; as par) {
+              @if (par.findings?.length || par.restored?.length || par.unverified?.length || par.proved?.length || par.preserved?.length) {
+                <details [open]="par.findings?.length || par.restored?.length">
+                  <summary><strong>Validation agent:</strong> {{ (par.proved?.length || 0) + (par.preserved?.length || 0) }} behaviours proved to survive,
+                    {{ par.findings.length }} to look at@if (par.restored?.length) {, {{ par.restored.length }} files put back as they were}</summary>
+                  @if (par.restored?.length) {
+                    <p class="warn">The library has no equivalent for something these files did, so they were left as they were: <code>{{ par.restored.join(', ') }}</code></p>
+                  }
+                  @if (par.findings.length) {
+                    <table>@for (f of par.findings; track $index) { <tr><td>@if (f.severity === 'fail') { <pui-lib-badge size="sm" [dot]="true" color="danger">lost</pui-lib-badge> } @else { <pui-lib-badge size="sm" [dot]="true" color="warning">check</pui-lib-badge> }</td><td><code>{{ f.unit }}</code></td><td>{{ f.what }}@if (f.fix) { <br><span class="muted">Fix: {{ f.fix }}</span> }</td></tr> }</table>
+                  }
+                  @for (u of par.unverified ?? []; track $index) { <p class="muted">Not tried: {{ u }}</p> }
+                  @if (par.proved?.length) {
+                    <details><summary>Proved to still work ({{ par.proved.length }})</summary>@for (x of par.proved; track $index) { <p class="muted">{{ x }}</p> }</details>
+                  }
+                </details>
+              }
             }
             @if (c.warnings?.length) {
               <div class="warn"><strong>Security check: the new code contains {{ c.warnings.length }} thing(s) worth a look before you approve.</strong>
@@ -423,6 +446,10 @@
         }
         @if (d.hasPatch && (d.state.status === 'completed' || d.state.status === 'stopped')) {
           <div class="row"><a [href]="'/api/runs/' + d.state.runId + '/patch'">Download all changes (patch)</a></div>
+          @if (d.state.validation) {
+            <div class="row"><a [href]="'/api/runs/' + d.state.runId + '/validation'">Validation report</a>
+              <span class="muted">{{ d.state.validation.proved }} behaviours proved, {{ d.state.validation.warn }} to check, {{ d.state.validation.fail }} lost, {{ d.state.validation.restored }} files kept as before, {{ d.state.validation.unverified }} not tried</span></div>
+          }
         }
       </pui-lib-card>
 
@@ -430,8 +457,17 @@
         <pui-lib-card [customCss]="css" class="card">
           <h2>Screenshots <pui-lib-badge size="sm" [dot]="true" color="info">{{ shotCount() }} pages</pui-lib-badge></h2>
           <p class="muted">Every page the pod photographed, step by step: how it looked before, and after the step. Click a picture to enlarge it.</p>
-          <pui-lib-tabs [customCss]="css" variant="pill" size="sm" [panel]="false" [tabs]="shotSteps()" [activeTab]="shotKey()" (tabChange)="shotTab.set($event.id)"></pui-lib-tabs>
-          @for (p of shotPages(); track p.route) {
+          <div class="shot-tabs">
+            <span class="shot-label">Step</span>
+            <pui-lib-tabs [customCss]="css" variant="line" size="sm" [panel]="false" [tabs]="shotSteps()" [activeTab]="shotKey()" (tabChange)="shotTab.set($event.id)"></pui-lib-tabs>
+          </div>
+          @if (shotPageItems().length > 1) {
+            <div class="shot-tabs">
+              <span class="shot-label">Page</span>
+              <pui-lib-tabs [customCss]="css" variant="pill" size="sm" [panel]="false" [tabs]="shotPageItems()" [activeTab]="shotPageKey()" (tabChange)="shotPageTab.set($event.id)"></pui-lib-tabs>
+            </div>
+          }
+          @if (shotPage(); as p) {
             <h3 class="shot-route"><code>{{ p.route }}</code>
               @if (p.changedPercent !== undefined) { <span class="muted">{{ p.changedPercent }}% of pixels changed</span> }
               @if (p.blank) { <pui-lib-badge size="sm" [dot]="true" color="warning">blank page</pui-lib-badge> }
