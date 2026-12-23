@@ -1,5 +1,6 @@
 langgraph>=1.0,<2
 langgraph-checkpoint-sqlite>=3,<4
+# Keep below 2: from version 2 the package speaks an API version that Amazon Bedrock offers only for Claude 4.7 and later.
 anthropic[bedrock]>=1,<2
 playwright>=1.50
 pillow>=11

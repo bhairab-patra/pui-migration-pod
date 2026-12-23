@@ -14,15 +14,17 @@ import threading
 import time
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 from .. import guard, shell, store, tables
 from .. import phases
-from . import blocks, parity
-
-
+from . import blocks, models, parity, trace
 
 IMAGES: contextvars.ContextVar[list] = contextvars.ContextVar("pod_images", default=[])  # (media type, base64) the next ask also sees
+AHEAD: contextvars.ContextVar[tuple | None] = contextvars.ContextVar("pod_ahead", default=None)  # the prepared answer this thread works on
+
+
+_no_light: set[str] = set()  # light models this account turned out not to have
 
 
 def provider() -> str:
@@ -34,10 +36,12 @@ def model(light: bool = False) -> str:
     The shell, tables, dialogs and every repair use the main model."""
     # Bedrock model ids differ per account and region, so there is no default for them.
     if provider() == "bedrock":
-        return (light and os.environ.get("POD_MODEL_LIGHT")) or os.environ.get("ANTHROPIC_MODEL", "")
-    if light:
-        return os.environ.get("POD_MODEL_LIGHT") or "claude-sonnet-5-5"
-    return os.environ.get("POD_MODEL") or os.environ.get("ANTHROPIC_MODEL") or "claude-opus-5-5"
+        main, small = os.environ.get("ANTHROPIC_MODEL", ""), os.environ.get("POD_MODEL_LIGHT")
+    else:
+        main = os.environ.get("POD_MODEL") or os.environ.get("ANTHROPIC_MODEL") or "claude-opus-5-5"
+        small = os.environ.get("POD_MODEL_LIGHT") or "claude-sonnet-5-5"
+    return small if light and small and small not in _no_light else main
+
 
 SYSTEM = """You migrate Angular templates to the platform UI library.
 Use only the components, inputs and outputs listed in the catalog. Never invent an API.
@@ -80,6 +84,7 @@ class Edits(BaseModel):
     notes: list[str]
     kept: list[Kept] = []
     changes: list[Change] = []
+    _call: str | None = PrivateAttr(default=None)  # its record, see trace.py
 
 
 def available() -> tuple[bool, str]:
@@ -91,6 +96,8 @@ def available() -> tuple[bool, str]:
             return False, "boto3 is not installed"
         if not model() or not os.environ.get("AWS_REGION"):
             return False, "set ANTHROPIC_MODEL and AWS_REGION in .env"
+        if problem := models.sdk_problem(model(), "bedrock"):
+            return False, problem
         aws = Path.home() / ".aws"
         signed_in = (os.environ.get("AWS_ACCESS_KEY_ID") or os.environ.get("AWS_PROFILE")
                      or (aws / "credentials").exists() or (aws / "config").exists())
@@ -120,11 +127,18 @@ def _ask(task: str, app: Path, paths: list[str], catalog: dict, focus: list[str]
             shell.say("AI agent: the answer could not be read, asking once more")
             return _ask_once(task, app, paths, catalog, focus, effort, max_tokens, system, schema, light)
     except Exception as error:
-        text = str(error)
-        if light and getattr(error, "status_code", None) in (400, 404) and "model" in text.lower():
-            shell.say(f"AI agent: the light model ({model(True)}) is not available here; using the main model instead")
+        text, status = str(error), getattr(error, "status_code", None)
+        about_model = status in (400, 403, 404) and "model" in text.lower() and "security token" not in text
+        if light and model(True) != model() and (about_model or "(refusal)" in text):
+            shell.say(f"AI agent: the light model ({model(True)}) {'is not available here' if about_model else 'declined'}; using the main model instead")
+            if about_model:
+                _no_light.add(model(True))  # not tried again for every component
             return _ask(task, app, paths, catalog, focus, effort, max_tokens, system, schema, light=False)
-        if getattr(error, "status_code", None) in (401, 403) or "security token" in text or "ExpiredToken" in text:
+        if about_model:
+            raise RuntimeError(f"The AI model '{model()}' cannot be used here: {text[:300]}. Check the model name in .env"
+                               + (" and that your AWS account has access to it in this region" if provider() == "bedrock" else "")
+                               + ". `python -m pod model-check` tests a model before you migrate with it.") from error
+        if status in (401, 403) or "security token" in text or "ExpiredToken" in text:
             hint = ("Your AWS sign-in is invalid or has expired (temporary AWS keys last a few hours). Sign in again, for example "
                     "`aws sso login`, or refresh the keys in ~/.aws/credentials, then press Run again." if provider() == "bedrock"
                     else "The Claude API key or sign-in was rejected. Check ANTHROPIC_API_KEY or run `ant auth login`.")
@@ -209,119 +223,294 @@ def ask_edits(task: str, app: Path, paths: list[str], catalog: dict, focus: list
     return _ask(task, app, paths, catalog, focus=focus, effort="high", max_tokens=32000, system=system)
 
 
+def decode(raw: bytes) -> tuple[str, str]:
+    """The text of a source file and its encoding. Older pages are often saved in the Windows encoding, not UTF-8."""
+    try:
+        return raw.decode("utf-8-sig"), "utf-8"
+    except UnicodeDecodeError:
+        if b"\0" in raw:  # UTF-16 or not text at all
+            raise
+        return raw.decode("cp1252"), "cp1252"
+
+
 def _ask_once(task: str, app: Path, paths: list[str], catalog: dict, focus, effort: str, max_tokens: int,
               system: str | None = None, schema: type[BaseModel] = Edits, light: bool = False):
-    import anthropic
-
     if _budget_left() <= 0:
         raise RuntimeError("The AI agent has used this run's token budget (POD_AI_TOKEN_BUDGET). Nothing more is sent. "
                            "Raise the budget in .env, or finish the rest by hand.")
     safe = [p for p in paths if not guard.sensitive_path(p)]  # never send .env, keys or other secret files
     contents, hidden = {}, 0
     for p in safe:
-        text, count = guard.redact((app / p).read_text(encoding="utf-8"))  # secrets in code never leave this machine
+        try:
+            text, count = guard.redact(decode((app / p).read_bytes())[0])  # secrets in code never leave this machine
+        except UnicodeDecodeError:
+            shell.say(f"AI agent: {p} is in an encoding the pod does not know, so it is not sent and stays as it is")
+            continue
         contents[p], hidden = text, hidden + count
-    if hidden:
-        shell.say(f"AI agent: {hidden} secret-looking values were hidden before the code was sent")
+    task, count = guard.redact(task)  # a build error quotes lines of code, secrets included
+    if hidden + count:
+        shell.say(f"AI agent: {hidden + count} secret-looking values were hidden before the code was sent")
     components = _compact(catalog, focus)
-    system_and_catalog = (f"<catalog library=\"{catalog['library']}\">{json.dumps(components, separators=(',', ':'))}</catalog>"
-                          + _shapes(catalog, components, focus))
+    head = (f"<catalog library=\"{catalog['library']}\">{json.dumps(components, separators=(',', ':'))}</catalog>"
+            + _shapes(catalog, components, focus))
     body = ("".join(f"<file path=\"{p}\">\n{c}\n</file>\n" for p, c in contents.items())
             + f"\n{task}" + (CHANGES_HOW if schema is Edits else ""))
-    pictures = [{"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}} for kind, data in IMAGES.get()]
-    options = {"model": model(light), "max_tokens": max_tokens, "system": system or SYSTEM,
-               "thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}
-    cache = os.environ.get("POD_AI_CACHE", "1") != "0"
-    # The catalog is the same on every call of a run, so it is cached: later calls pay a tenth for it.
-    head = {"type": "text", "text": system_and_catalog, **({"cache_control": {"type": "ephemeral"}} if cache else {})}
-    if provider() == "bedrock":
-        # Ask for JSON and validate it here, so this works on any Bedrock model.
-        tail = {"type": "text", "text": body + f"\nReply with only a JSON object matching this schema:\n{json.dumps(schema.model_json_schema())}"}
-        client = anthropic.AnthropicBedrock(aws_region=os.environ["AWS_REGION"])
-        with client.messages.stream(messages=[{"role": "user", "content": [head, *pictures, tail]}], **options) as stream:
-            response = stream.get_final_message()
-        parsed = _parse("".join(b.text for b in response.content if b.type == "text"), schema)
-    else:
-        with anthropic.Anthropic().beta.messages.stream(
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default", output_format=schema,
-            messages=[{"role": "user", "content": [head, *pictures, {"type": "text", "text": body}]}], **options,
-        ) as stream:
-            response = stream.get_final_message()
-        parsed = response.parsed_output
-    _record_usage(getattr(response, "usage", None))
-    if response.stop_reason in ("refusal", "max_tokens") or parsed is None:
-        raise RuntimeError(f"AI agent returned no usable answer ({response.stop_reason})")
+    system, name, where = system or SYSTEM, model(light), provider()
+    call = trace.begin(name, where, effort, PROMPTS, list(contents), light,
+                       f"=== system ===\n{system}\n\n=== catalog ===\n{head}\n\n=== request ===\n{body}"
+                       + (f"\n\n({len(IMAGES.get())} pictures were attached)" if IMAGES.get() else ""))
+    reconnected = False
+    while True:
+        try:
+            response, text, parsed = _send(name, where, effort, max_tokens, system, head, body, schema)
+            break
+        except (shell.Cancelled, shell.Skipped):
+            trace.end(call, "stopped", reason="stopped while the answer was being written")
+            raise
+        except Exception as error:
+            left_out = models.learn(name, where, error)
+            if left_out:  # refused before any work was done, so it costs nothing to ask again without that setting
+                shell.say(f"AI agent: {name} does not take the '{left_out}' setting; asking without it from now on")
+                continue
+            if not reconnected and _broken_off(error):
+                reconnected = True
+                shell.say("AI agent: the connection broke off while the answer was coming in, asking again")
+                continue
+            trace.end(call, "failed", reason=str(error))
+            raise
+    usage, served = getattr(response, "usage", None), getattr(response, "model", None)
+    _record_usage(usage)
+    stop = response.stop_reason
+    bad = {"refusal": "declined", "max_tokens": "cut off"}.get(stop) or ("unreadable" if parsed is None else None)
+    trace.end(call, bad or "answered", usage, text, reason=f"no usable answer ({stop})" if bad else "",
+              served=served if isinstance(served, str) else None)
+    if bad:
+        raise RuntimeError(f"AI agent returned no usable answer ({stop})")
+    if isinstance(parsed, Edits):
+        parsed._call = call
     return parsed
 
 
+def _send(name: str, where: str, effort: str, max_tokens: int, system: str, head: str, body: str, schema: type[BaseModel]):
+    """One request in the shape this model takes. Returns the response, its text and the parsed answer (None: unreadable)."""
+    import anthropic
+
+    can = models.features(name, where)
+    cache = os.environ.get("POD_AI_CACHE", "1") != "0"
+    pictures = [{"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}} for kind, data in IMAGES.get()]
+    # The catalog is the same for calls about the same components, so it is cached: a repeat within minutes is far cheaper.
+    first = {"type": "text", "text": head, **({"cache_control": {"type": "ephemeral"}} if cache else {})}
+    options = {"model": name, "max_tokens": max_tokens, "system": system, **models.settings(name, where, effort, max_tokens)}
+    if not can["structured"]:  # ask for JSON and validate it here: works on every model and on Bedrock
+        body += "\nReply with only a JSON object matching this schema:\n" + json.dumps(schema.model_json_schema(), separators=(",", ":"))
+    options["messages"] = [{"role": "user", "content": [first, *pictures, {"type": "text", "text": body}]}]
+    if where == "bedrock":
+        stream_of = anthropic.AnthropicBedrock(aws_region=os.environ["AWS_REGION"], max_retries=4).messages.stream
+    else:
+        client = anthropic.Anthropic(max_retries=4)
+        stream_of = client.beta.messages.stream if can["fallback"] else client.messages.stream
+        if can["fallback"]:
+            options.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        if can["structured"]:
+            options["output_format"] = schema
+    with stream_of(**options) as stream:
+        for _ in stream:
+            if _stopped():  # Stop and Skip work while an answer is being written, and the rest of it is not paid for
+                _record_usage(getattr(getattr(stream, "current_message_snapshot", None), "usage", None))
+                control = shell.CURRENT.get()
+                raise shell.Skipped() if control and control.skipping and not control.cancelled else shell.Cancelled()
+        response = stream.get_final_message()
+    text = "".join(b.text for b in response.content if b.type == "text")
+    return response, text, response.parsed_output if can["structured"] else _parse(text, schema)
+
+
+def _stopped() -> bool:
+    ahead, control = AHEAD.get(), shell.CURRENT.get()
+    if ahead:  # prepared ahead: skipping the step that runs now does not concern it, but the end of the run does
+        return ahead not in _ahead or bool(control and control.cancelled)
+    return bool(control and (control.cancelled or control.skipping))
+
+
+def _broken_off(error: Exception) -> bool:
+    """A dropped connection or an overloaded service in the middle of an answer: the SDK retries only before the first word."""
+    import anthropic
+    import httpx
+    return isinstance(error, (anthropic.APIConnectionError, httpx.TransportError)) or "overloaded" in str(error).lower()
+
+
 def _parse(text: str, schema: type[BaseModel] = Edits):
-    try:
-        return schema.model_validate_json(text[text.index("{"):text.rindex("}") + 1])
-    except ValueError:
-        return None
+    """The JSON object in an answer. Models differ in what they write around it: a sentence, a code fence, an example."""
+    decoder, at = json.JSONDecoder(strict=False), text.find("{")
+    while at >= 0:
+        try:
+            value, end = decoder.raw_decode(text, at)
+        except ValueError:
+            at = text.find("{", at + 1)
+            continue
+        try:
+            return schema.model_validate(value)
+        except ValueError:
+            at = text.find("{", end)
+    return None
+
+
+class ChangeError(ValueError):
+    """One change of an answer does not fit the file."""
+
+
+def _find(text: str, wanted: str, start: int = 0, once: bool = True) -> tuple[int, int, bool]:
+    """Where `wanted` is: (start, end, exact). Exactly as written, or else with other spaces and line breaks: models often
+    copy a snippet right except for its indentation. Never a guess: it must be the only place."""
+    if not wanted.strip():
+        raise ChangeError("the text to replace is empty")
+    count = text.count(wanted, start)
+    if count == 1 or (count and not once):
+        at = text.index(wanted, start)
+        return at, at + len(wanted), True
+    if not count and len(re.sub(r"\s", "", wanted)) >= 8:
+        found = list(re.compile(r"\s+".join(map(re.escape, wanted.split()))).finditer(text, start))
+        if len(found) == 1 or (found and not once):
+            return found[0].start(), found[0].end(), False
+        count = len(found)
+    raise ChangeError(f"the text to replace was not found exactly once but {count} times ({wanted[:50]!r})" if once
+                      else f"the end of the block was not found ({wanted[:50]!r})")
+
+
+def _patch(text: str, change: Change) -> str:
+    start, end, exact = _find(text, change.find)
+    if change.until:
+        end = _find(text, change.until, end, once=False)[1]
+    return text[:start] + (change.replace if exact else change.replace.strip()) + text[end:]
 
 
 def _patched(text: str, changes: list[Change]) -> str:
     for change in changes:
-        if not change.find or text.count(change.find) != 1:
-            raise ValueError(f"the text to replace was not found exactly once ({change.find[:50]!r})")
-        start = text.index(change.find)
-        end = start + len(change.find)
-        if change.until:
-            stop = text.find(change.until, end - 0)
-            if stop < 0:
-                raise ValueError(f"the end of the block was not found ({change.until[:50]!r})")
-            end = stop + len(change.until)
-        text = text[:start] + change.replace + text[end:]
+        text = _patch(text, change)
     return text
 
 
-def _apply(app: Path, paths: list[str], edits: Edits) -> list[str]:
-    """Only files that were sent may be written back, and never an answer that brings in risky code."""
+def _misfits(text: str, changes: list[Change]) -> dict[int, str]:
+    """number -> why, for the changes that do not fit; the ones that do are applied for the ones after them."""
+    wrong = {}
+    for number, change in enumerate(changes):
+        try:
+            text = _patch(text, change)
+        except ChangeError as error:
+            wrong[number] = str(error)
+    return wrong
+
+
+def _corrected(app: Path, path: str, changes: list[Change], wrong: dict[int, str], catalog: dict) -> list[Change] | None:
+    """Ask only for the few changes that did not fit, not for the whole answer again."""
+    listing = json.dumps([{"problem": why, **changes[n].model_dump(exclude={"path"})} for n, why in wrong.items()], ensure_ascii=False)
+    task = (f"{len(wrong)} of your edits to {path} could not be applied because `find` (or `until`) is not an exact, unique copy of "
+            f"the text in the file above. Return ONLY these {len(wrong)} edits again in `changes`, in the same order, with `find` and "
+            "`until` copied character by character from the file and long enough to occur once. Keep what `replace` does.\n"
+            f"<edits>{listing}</edits>")
+    shell.say(f"AI agent: {path}: {len(wrong)} of {len(changes)} changes did not fit the file, asking for just those again")
+    try:
+        with trace.purpose("Correct edits that did not fit"):
+            again = _ask(task, app, [path], {**catalog, "components": []}, None, "low", 16000, light=True)
+    except Exception as error:
+        shell.say(f"AI agent: that did not work ({str(error)[:200]})")
+        return None
+    fixed = [c for c in again.changes if c.path == path]
+    if len(fixed) != len(wrong):
+        trace.outcome(again._call, "refused", "it did not return the edits that were asked for")
+        return None
+    trace.outcome(again._call, "applied")
+    out = list(changes)
+    for number, change in zip(wrong, fixed):
+        out[number] = change
+    return out
+
+
+# A comment that stands for code the model left out. Written into a file it would delete the real code.
+_ELISION = re.compile(r"(?://|/\*|<!--|#)\s*(?:\.{3}|…)|(?://|/\*|<!--)[^\n]{0,40}\b(?:rest of (?:the|this|your) (?:file|code|template|component|class)|"
+                      r"(?:existing|remaining|previous|other) (?:code|methods|content|markup|imports)\b[^\n]{0,20}(?:here|unchanged|same|stays?|remains?))", re.I)
+
+
+def _elided(old: str, new: str) -> bool:
+    return len(_ELISION.findall(new)) > len(_ELISION.findall(old))
+
+
+def _refusal(old: str, new: str) -> str | None:
+    """Why this new version of a file is not written, or None."""
+    if "hidden by the pod" in new and new.count("hidden by the pod") > old.count("hidden by the pod"):
+        return "the change carries a placeholder for a secret the pod hid; change it by hand"
+    if _elided(old, new):
+        return "the answer leaves code out and says so in a comment (\"... rest of the code\")"
+    if risky := guard.forbidden_additions(old, new):
+        return f"it adds {', '.join(risky)}"
+    return None
+
+
+def _apply(app: Path, paths: list[str], edits: Edits, catalog: dict | None = None) -> list[str]:
+    """Only files that were sent may be written back, and never an answer that brings in risky code. A file keeps its line
+    endings and byte order mark. With `catalog`, changes that do not fit are asked for once more."""
     changed, refused = [], []
     by_file: dict[str, list[Change]] = {}
     for change in edits.changes:
         by_file.setdefault(change.path, []).append(change)
-    for path, changes in by_file.items():
+    wanted: dict[str, object] = {e.path: e.content for e in edits.files}
+    whole = dict(wanted)
+    wanted.update(by_file)  # small changes win over a whole file: they cannot lose anything unseen
+    for path, new in wanted.items():
         if path not in paths or guard.sensitive_path(path) or not (app / path).is_file():
             continue
         raw = (app / path).read_bytes()
-        original = raw.decode("utf-8").replace("\r\n", "\n")
         try:
-            patched = _patched(original, changes)
-        except ValueError as error:
-            refused.append(f"{path}: not kept, {error}")
+            original, encoding = decode(raw)
+            original = original.replace("\r\n", "\n")
+        except UnicodeDecodeError:
+            continue  # it was not sent either
+        if isinstance(new, str):
+            text = new.replace("\r\n", "\n")
+        else:
+            wrong = _misfits(original, new)
+            if wrong and catalog is not None:
+                new = _corrected(app, path, new, wrong, catalog) or new
+            try:
+                text = _patched(original, new)
+            except ChangeError as error:
+                if path not in whole:
+                    refused.append(f"{path}: not kept, {error}")
+                    continue
+                text = whole[path].replace("\r\n", "\n")
+        if why := _refusal(original, text):
+            refused.append(f"{path}: not kept, {why}")
             continue
-        if any("hidden by the pod" in c.replace for c in changes):
-            refused.append(f"{path}: not kept, the change carries a placeholder for a secret the pod hid")
+        if text == original:
             continue
-        if guard.forbidden_additions(original, patched):
-            refused.append(f"{path}: not kept, it adds {', '.join(guard.forbidden_additions(original, patched))}")
+        # In HTML a character the old encoding lacks can be written as &#8230; elsewhere it cannot.
+        try:
+            data = (text.replace("\n", "\r\n") if b"\r\n" in raw else text).encode(
+                encoding, "xmlcharrefreplace" if path.endswith((".html", ".htm")) else "strict")
+        except UnicodeEncodeError:
+            refused.append(f"{path}: not kept, it uses a character that the file's encoding ({encoding}) does not have")
             continue
-        (app / path).write_bytes((patched.replace("\n", "\r\n") if b"\r\n" in raw else patched).encode("utf-8"))
+        (app / path).write_bytes((b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b"") + data)
         changed.append(path)
-    for edit in edits.files:
-        if edit.path in changed:
-            continue
-        if edit.path not in paths or guard.sensitive_path(edit.path):
-            continue
-        target = app / edit.path
-        if "hidden by the pod" in edit.content:  # the answer carries a placeholder: writing it would destroy the real value
-            refused.append(f"{edit.path}: not kept, the file contains secrets the pod hid from the AI agent; change it by hand")
-            continue
-        if guard.forbidden_additions(target.read_text(encoding="utf-8"), edit.content):
-            refused.append(f"{edit.path}: not kept, it adds {', '.join(guard.forbidden_additions(target.read_text(encoding='utf-8'), edit.content))}")
-            continue
-        target.write_text(edit.content, encoding="utf-8", newline="")
-        changed.append(edit.path)
     edits.notes += refused
     for line in refused:
         shell.say("AI agent: " + line)
+    trace.outcome(edits._call, ("partly applied" if refused else "applied") if changed else "refused" if refused else "nothing to change",
+                  "; ".join(refused))
     return changed
 
 
-def apply(app: Path, paths: list[str], edits: Edits) -> list[str]:
-    return _apply(app, paths, edits)
+def apply(app: Path, paths: list[str], edits: Edits, catalog: dict | None = None) -> list[str]:
+    return _apply(app, paths, edits, catalog)
+
+
+def invented(app: Path, paths: list[str], catalog: dict) -> list[str]:
+    """Library elements in these files that the library does not have. Free, so it is looked at before a build is spent."""
+    known = set(parity.library_names(catalog))
+    used = set()
+    for path in paths:
+        if path.endswith((".html", ".ts")) and (app / path).is_file():
+            used |= set(re.findall(r"<(pui-lib-[a-z0-9-]+)", (app / path).read_text(encoding="utf-8", errors="ignore")))
+    return sorted(used - known)
 
 
 def _with_component(app: Path, template: str) -> list[str]:
@@ -345,20 +534,36 @@ def repair(app: Path, changed: list[str], error: str, catalog: dict, system: str
                   and p.endswith((".html", ".ts", ".tsx", ".jsx", ".js", ".css") if system else (".html", ".ts"))]
     paths = (_files_in(error, candidates) or candidates)[:12]  # only what the error points at, when it points anywhere
     error = error if len(error) <= 8000 else error[:6000] + "\n...\n" + error[-2000:]
-    edits = _ask(f"{intro or 'The build or runtime check failed after migration. Fix it.'}\n<error>\n{error}\n</error>",
-                 app, paths, catalog, focus=None, effort="medium", max_tokens=24000, system=system)
-    _apply(app, paths, edits)
+    with trace.purpose("Fix what the checks found"):
+        edits = _ask(f"{intro or 'The build or runtime check failed after migration. Fix it.'}\n<error>\n{error}\n</error>",
+                     app, paths, catalog, focus=_library_in(app, paths, error, catalog), effort="medium", max_tokens=24000, system=system)
+    _apply(app, paths, edits, catalog)
     return edits.notes
 
 
-COMPONENT_RULES = """Migrate EVERY element listed below to the platform UI library. Rules:
+def _library_in(app: Path, paths: list[str], error: str, catalog: dict) -> list[str] | None:
+    """The library components a repair is about: named in the files or in the error. None (the whole catalog) when there are
+    none, or when one of them does not exist and a real one has to be found."""
+    text = error + "".join((app / p).read_text(encoding="utf-8", errors="ignore") for p in paths)
+    known = parity.library_names(catalog)
+    named = set(re.findall(r"\bpui-lib-[a-z0-9-]+", text))
+    if named - set(known):
+        return None
+    named |= {s for c in catalog["components"] for s in parity._selectors(c) if re.search(rf"\b{re.escape(c['name'])}\b", text)}
+    return sorted(named) or None
+
+
+# Only the rules the files need are sent (see _rules): fewer tokens, and nothing to be distracted by.
+RULES = {
+    "always": """Migrate EVERY element listed below to the platform UI library. Rules:
 - Import each library component (and ToastService) you use from the library, add components to the component's imports
   array, and remove imports that are no longer used, so the app still compiles. A template may be inside the TypeScript.
 - Keep behaviour identical: events, two-way bindings, forms and validation, disabled and loading states, links, loops,
   conditions and accessible names. Remove only styles that no longer apply.
 - Buttons with only an icon: pui-lib-icon-button. Buttons with their own class or directive: still convert, and keep what
   the class did with an input of the library component.
-- Tables: EVERY mat-table (and table, p-table) becomes a library table. Do not keep one. The table analysis below the
+""",
+    "tables": """- Tables: EVERY mat-table (and table, p-table) becomes a library table. Do not keep one. The table analysis below the
   element list names the library table that fits what each table does (pui-lib-table only shows rows; pui-lib-data-table
   sorts, pages, selects, filters and has row actions; pui-lib-expandable-table opens a row; pui-lib-editable-table edits
   rows in place): use it. Columns are objects in the TypeScript; when a
@@ -373,23 +578,38 @@ COMPONENT_RULES = """Migrate EVERY element listed below to the platform UI libra
   * an outside sort or filter keeps feeding [data] the same way.
   Remove MatTableModule and other imports that are no longer used. Say in notes every visible change of behaviour, so
   the person reviewing knows what to try.
-- Angular Material: a directive goes with its element (matInput, mat-raised-button, matDatepicker with its toggle and
+""",
+    "material": """- Angular Material: a directive goes with its element (matInput, mat-raised-button, matDatepicker with its toggle and
   picker becomes one pui-lib-datepicker, matMenuTriggerFor with its mat-menu becomes pui-lib-menu, matSort becomes the
   table's sorting). Remove Material module imports that nothing uses any more.
-- Bootstrap (also ng-bootstrap, ngx-bootstrap): replace the whole block (card, modal, nav-tabs, dropdown, pagination,
+- Material wrappers (mat-form-field, mat-label, mat-error) go away with the field they wrap; keep label, hint and error text.
+""",
+    "bootstrap": """- Bootstrap (also ng-bootstrap, ngx-bootstrap): replace the whole block (card, modal, nav-tabs, dropdown, pagination,
   list-group, spinner ...) with the library component and drop its Bootstrap classes and data-bs-* attributes; keep the
   behaviour they gave. Keep grid and spacing classes (row, col-*, m-*, d-*) on plain layout elements.
-- Material wrappers (mat-form-field, mat-label, mat-error) go away with the field they wrap; keep label, hint and error text.
-- Dialogs: a confirmation or alert dialog (title, message, confirm and cancel buttons, an error or warning tone) becomes
+""",
+    "dialogs": """- Dialogs: a confirmation or alert dialog (title, message, confirm and cancel buttons, an error or warning tone) becomes
   pui-lib-confirm-dialog ([open] driven by a signal or flag the caller sets, (confirmed) and (cancelled) doing what the
   buttons did); a dialog with its own content or form becomes pui-lib-modal or pui-lib-form-dialog; an error message
   shown as a dialog or snackbar (MatSnackBar, toastr) becomes ToastService with one pui-lib-toast-container. The code
   that opened the old dialog (MatDialog.open, a service) changes in the same answer so every caller keeps working.
-- Nothing a person could do before may stop working. Every method the old template called must still be called (from the
+""",
+    "last": """- Nothing a person could do before may stop working. Every method the old template called must still be called (from the
   library component's output that replaces the event). If the old element does something the library component cannot (see
   the behaviour contract below the element list), do NOT convert that element: put it in `kept` and say which behaviour.
 - For every listed element you do not convert, add one entry to `kept` with the file, the element name exactly as listed
-  and a short reason. Never invent an input, output or type."""
+  and a short reason. Never invent an input, output or type.""",
+}
+_NEEDS = {"tables": re.compile(r"<table|mat-table|p-table|nz-table|ag-grid|matColumnDef", re.I),
+          "material": re.compile(r"<mat-|\bmat[A-Z-]|\bMat[A-Z]|@angular/(?:material|cdk)"),
+          "bootstrap": re.compile(r"data-bs-|\bngb|\bbs[A-Z]|bootstrap|class(?:Name)?=[\"'][^\"']*\b(?:btn|card|modal|nav-|dropdown|pagination|"
+                                  r"list-group|spinner-|alert|badge|form-control|accordion|row|col-)"),
+          "dialogs": re.compile(r"dialog|modal|snack|toast|confirm\(|alert\(", re.I)}
+
+
+def _rules(app: Path, paths: list[str], items: list[dict]) -> str:
+    text = " ".join(i["element"] for i in items) + "".join((app / p).read_text(encoding="utf-8", errors="ignore") for p in paths)
+    return "".join(rule for name, rule in RULES.items() if name not in _NEEDS or _NEEDS[name].search(text))
 
 
 TABLE_ELEMENTS = {"table", "mat-table", "p-table", "nz-table", "ag-grid-angular"}
@@ -424,7 +644,7 @@ def _component_request(app: Path, paths: list[str], items: list[dict], catalog: 
     # forms and ordinary components (phases 1 and 2) are routine: the light model, little thinking. Tables, dialogs: the main one.
     light = all(phases.of(i["element"]) != phases.DATA for i in items) and not insist
     effort = "low" if light or all(i["element"] in SIMPLE for i in items) else "medium"
-    rules = COMPONENT_RULES + (f"\n\n{INSIST}" if insist else "")
+    rules = _rules(app, paths, items) + (f"\n\n{INSIST}" if insist else "")
     grids = [i for i in items if i["element"] in TABLE_ELEMENTS]
     if grids:  # each table was looked at first: what it does decides which library table it becomes
         analysis = tables.describe(app, grids)
@@ -442,7 +662,8 @@ def _component_request(app: Path, paths: list[str], items: list[dict], catalog: 
     if contract:
         listing += ("\n\nBehaviour contract (found in the current code by the validation agent; every line must still be true "
                     f"after your change):\n{contract}")
-    return _ask(f"{rules}\n\nElements:\n{listing}", app, paths, catalog, focus=focus, effort=effort, max_tokens=32000, light=light)
+    with trace.purpose("Convert the tables left behind" if insist else f"Convert {', '.join(sorted({i['element'] for i in items})[:5])}"):
+        return _ask(f"{rules}\n\nElements:\n{listing}", app, paths, catalog, focus=focus, effort=effort, max_tokens=32000, light=light)
 
 
 # Answers being prepared ahead of their step: (run, hash of exactly what was sent) -> {"done": Event, "edits": ...}
@@ -455,7 +676,7 @@ def parallel() -> int:
 
 
 def _key(app: Path, paths: list[str], items: list[dict]) -> str:
-    text = "".join(p + (app / p).read_text(encoding="utf-8") for p in paths)
+    text = "".join(p + (app / p).read_text(encoding="utf-8", errors="replace") for p in paths)
     text += "".join(sorted(f"{i['file']}|{i['element']}|{i['line']}" for i in items))
     return hashlib.sha1(text.encode()).hexdigest()
 
@@ -469,6 +690,8 @@ def prefetch(run_id: str, app: Path, jobs: list[tuple[list[str], list[dict]]], c
         job = _ahead[key] = {"done": threading.Event(), "edits": None}
 
         def work(job=job, key=key, paths=paths, items=items):
+            AHEAD.set(key)
+            trace.STEP.set(None)  # it belongs to a step only when its answer is used
             try:
                 with slots:
                     if key in _ahead:  # not stopped or finished in the meantime
@@ -501,7 +724,7 @@ def migrate_component(app: Path, paths: list[str], items: list[dict], catalog: d
             _ahead.pop(key, None)
             edits = job["edits"]
     edits = edits or _component_request(app, paths, items, catalog, insist)
-    _apply(app, paths, edits)
+    _apply(app, paths, edits, catalog)
     return edits
 
 
@@ -554,8 +777,9 @@ def migrate_shell(app: Path, info: dict, catalog: dict) -> list[str]:
         task += (" This shell has no <router-outlet> of its own: it wraps the outlet and shows the page through <ng-content>. "
                  "Keep <ng-content></ng-content> inside <pui-lib-app-shell> (with the footer after it, if it has one), and do "
                  "not add a <router-outlet>.")
-    edits = _ask(task, app, paths, catalog, focus=["shell", "header", "sidebar", "menu", "nav"], effort="high", max_tokens=32000)
-    _apply(app, paths, edits)
+    with trace.purpose("Convert the app shell"):
+        edits = _ask(task, app, paths, catalog, focus=["shell", "header", "sidebar", "menu", "nav"], effort="high", max_tokens=32000)
+    _apply(app, paths, edits, catalog)
     return edits.notes
 
 
@@ -588,9 +812,15 @@ pui-lib-breadcrumb, import it from the library). Rules:
 
 def migrate_common(rules: str, app: Path, paths: list[str], catalog: dict, focus: list[str]) -> list[str]:
     """Rewrite one common part (loaders, breadcrumb) in these files onto the library."""
-    edits = _ask(rules, app, paths, catalog, focus=focus, effort="medium", max_tokens=16000)
-    _apply(app, paths, edits)
+    with trace.purpose(f"Convert the {focus[0]}"):
+        edits = _ask(rules, app, paths, catalog, focus=focus, effort="medium", max_tokens=16000)
+    _apply(app, paths, edits, catalog)
     return edits.notes
+
+
+# Which wording of the prompts an answer came from: it changes by itself when any rule above is edited.
+PROMPTS = hashlib.sha1("|".join([SYSTEM, CHANGES_HOW, *RULES.values(), INSIST, CUSTOM_RULES, SHELL_RULES, LOADER_RULES,
+                                 BREADCRUMB_RULES]).encode()).hexdigest()[:8]
 
 
 def check_sign_in() -> tuple[bool, str]:

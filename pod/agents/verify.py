@@ -9,7 +9,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .. import shell
-from . import probe, web
+from . import probe, web, web_parity
 
 
 def _build(app: Path, log: Path, framework: str = "angular") -> tuple[bool, str]:
@@ -66,11 +66,50 @@ def routes(app: Path) -> list[str]:
     return sorted(found)[:20]
 
 
+def react_routes(app: Path) -> list[str]:
+    """Routes of React Router: <Route path="..."> (nested ones joined to their parent) and { path: '...' } objects."""
+    found, hashed = set(), False
+    for name in web.source_files(app, "react"):
+        text = web.text_of(app / name)
+        hashed = hashed or bool(re.search(r"<HashRouter|createHashRouter", text))
+        if re.search(r"createBrowserRouter|createHashRouter|useRoutes|RouteObject", text):
+            found |= _paths(text)
+        stack: list[str] = []
+        for m in re.finditer(r"</Route\s*>|<Route(?=[\s>])", text):
+            if m[0].startswith("</"):
+                stack and stack.pop()
+                continue
+            tag = text[m.start():web_parity._tag_end(text, m.end())]
+            own = re.search(r"\spath=\{?[\"'`]([^\"'`]*)", tag)
+            path = own[1] if own else ""
+            full = path if path.startswith("/") else "/".join(p.strip("/") for p in [*stack, path] if p.strip("/"))
+            if own and not re.search(r"[:*]", full):
+                found.add(full.strip("/"))
+            if not tag.rstrip().endswith("/>"):
+                stack.append(full)
+    extra = {str(r).strip("/") for r in config(app).get("routes", [])}
+    return sorted({"", *(f"#/{r}" if hashed and r else r for r in found), *extra})[:20]
+
+
+def _prefix(root: Path) -> str:
+    """An app built for a sub-folder (Vite `base`, CRA `homepage`) asks for /app/assets/...: that part of the address."""
+    for ref in re.findall(r"<(?:script|link)\b[^>]*\s(?:src|href)=[\"'](/[^\"'?#]+)", web.text_of(root / "index.html")):
+        parts = ref.strip("/").split("/")
+        for i in range(len(parts)):
+            if (root / "/".join(parts[i:])).is_file():
+                return "/" + "/".join(parts[:i]) if i else ""
+    return ""
+
+
 class _Spa(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    prefix = ""
+
     def send_head(self):
+        if self.prefix and self.path.startswith(self.prefix + "/"):
+            self.path = self.path[len(self.prefix):]
         if not os.path.exists(self.translate_path(self.path)):
             self.path = "/index.html"
         return super().send_head()
@@ -103,14 +142,15 @@ def _screens(app: Path, out: Path, framework: str = "angular") -> tuple[list[dic
         root = next((p.parent for p in sorted(dist.rglob("index.html"), key=lambda p: len(p.parts))), None)
         if not root:
             return [], "no index.html in the build output"
-        wanted = routes(app) if framework == "angular" else sorted({"", *(str(r).strip("/") for r in config(app).get("routes", []))})
+        wanted = routes(app) if framework == "angular" else react_routes(app)
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         return [], "playwright is not installed"
-    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Spa, directory=str(root)))
+    prefix = _prefix(root) if framework == "react" else ""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(type("Spa", (_Spa,), {"prefix": prefix}), directory=str(root)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_port}"
+    base = f"http://127.0.0.1:{server.server_port}{prefix}"
     pages = []
     out.mkdir(parents=True, exist_ok=True)
     try:

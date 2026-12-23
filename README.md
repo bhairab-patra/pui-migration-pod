@@ -182,6 +182,31 @@ run, because source code is sent to the provider.
 - **Claude API:** `ant auth login`, or `ANTHROPIC_API_KEY`. Model: `POD_MODEL` (default `claude-opus-5-5`).
 - **Light model:** forms and ordinary components use `POD_MODEL_LIGHT` (default `claude-sonnet-5-5`) with little thinking; the app shell, tables, dialogs and every repair use the main model.
 
+## Seeing what each AI call did
+
+The **AI calls** card of a run lists every question sent to the model: the step, what was asked, tokens, seconds, and whether the answer
+passed the build and behaviour checks. **View** shows the exact prompt and answer. The same is on disk in `runs/<run>/ai/`:
+`0001.json` (facts), `0001.prompt.txt`, `0001.answer.txt`. Secrets are hidden before anything is written, the files stay on this machine,
+and they go when the run is deleted. `prompts` in the facts is the version of the pod's prompt wording: it changes when a rule in
+`pod/agents/llm.py` is edited, so answers from before and after an edit can be told apart.
+
+- `POD_AI_TRACE=0` keeps the facts but not the prompts and answers.
+- `POD_AI_PRICES=claude-sonnet-4-6:3/15` (USD per million tokens, input/output) shows a cost on Amazon Bedrock or under a company
+  contract. Without it a cost is shown only for the Claude API, from list prices; it is an estimate, not a bill.
+
+## Changing the model
+
+1. Try it first: `python -m pod model-check --model <name>`. It gives the model four small components with the real prompts and judges the
+   answers like a real migration (4 to 8 billed calls; it asks before it starts). The last result of every model tried is listed side by side.
+2. Set the name in `.env` (`ANTHROPIC_MODEL` on Bedrock, `POD_MODEL` on the Claude API) and restart the pod.
+
+What keeps a migration the same with another model: the request is shaped for that model (`pod/agents/models.py`), and a setting it does
+not know is left out instead of failing the step; every answer goes through the same checks, whoever wrote it; finished files are not
+touched again. Elements the earlier model kept stay kept; **Try again** on a file asks the new model. No check can promise that two models
+write the same code: they promise that what is accepted builds and loses no behaviour the checks can see.
+
+Keep the `anthropic` package below version 2 (see `requirements.txt`): newer versions cannot reach Claude 4.6 and older on Bedrock.
+
 ## Order of a migration
 
 Each phase is finished, built and page-checked (and the validation agent run) before the next one starts, so the app runs after every phase.
@@ -219,14 +244,47 @@ What is unchanged is not done again (`pod/cache.py`; every result is keyed by a 
   thousands of files takes minutes on Windows).
 - **Baseline:** the build and page captures of code that has not changed since an earlier run are reused (`cache/baseline`).
 - **`npm audit`:** reused for a day for the same lock file.
+- **Nothing changed:** a step that changed no code is not built and captured again. Lost behaviour and invented elements are looked for
+  before the build, so the AI agent can repair them without waiting for one.
 - **Already migrated:** components the AI agent looked at and kept, and files that are already on the library, are not sent again.
 
 The first run on an app pays full price. A changed file, `package.json` or lock file always means a fresh result.
 
-## The library comes from the registry
+## React and plain HTML apps
+
+The same steps as Angular: copy, baseline, library, layout, then one file at a time, each built, opened in a browser and approved.
+Converting the files needs the AI agent; without it only the library is installed.
+
+- **React:** 17, 18 and 19, JavaScript or TypeScript, built with Vite, Create React App or any `npm run build` that writes an
+  `index.html` to `dist`, `build` or `out`. React Router pages are found and checked. Next.js, Gatsby, Remix, Expo and React Native
+  are refused before anything is changed.
+- **HTML:** every page gets the library from `vendor/platform-ui/`. Nothing needs a build. Old Windows encodings are kept.
+- **`pui-forms.js`** is added to the app and must stay: the library's fields send no `change` event and its buttons do not submit
+  a form; this small script restores both, and Enter.
+- **Nothing lost:** `agents/web_parity.py` compares each changed file with how it was: actions, links, field names, ids in use,
+  required/disabled, form submit, script selectors, and React event names that would never fire. A loss is repaired by the AI
+  agent; if that fails, the step is undone.
+- **Kept as they are:** cards, dialogs and tabs around your own buttons, forms or tables (the web components cannot hold them), and
+  files over 90 KB. Cards and accordions that only show text are converted. The page gives the reason for everything that stays.
+
+## The library comes from the registry (GitLab, needs a token)
+
+`@solifi/platform-ui-lib` is private: npm needs to know the GitLab registry and your personal access token (PAT, scope
+`read_api`). Put this once in `.npmrc` in your user folder (`C:\Users\<you>\.npmrc`), or next to the app's `package.json`:
+
+```
+@solifi:registry=https://gitlab.com/api/v4/projects/85776875/packages/npm/
+//gitlab.com/api/v4/projects/85776875/packages/npm/:_authToken=YOUR_GITLAB_PAT
+```
+
+Never commit a `.npmrc` that holds a token. The pod asks the registry before it installs or builds anything, and says so on the
+page when access is missing. Add the file and press Start: it is read again each time, no restart needed.
+
+Every npm command uses `--legacy-peer-deps`. npm then leaves out packages that only a peer range asks for, so the pod adds the
+required ones back. In your own folder use `npm install --legacy-peer-deps`.
 
 The pod runs `npm install @solifi/platform-ui-lib@<version>`; it does not use `vendor/*.tgz`. Set `POD_LIBRARY_REGISTRY` in `.env`
-(otherwise the registry in the app's own lock file, or its `.npmrc`, is used) and sign in with npm. `POD_USE_BUNDLED_LIBRARY=1`
+to use another registry (otherwise the one in `.npmrc`, then the one in the app's lock file, is used). `POD_USE_BUNDLED_LIBRARY=1`
 installs the copy in `vendor/` instead, for offline use.
 
 

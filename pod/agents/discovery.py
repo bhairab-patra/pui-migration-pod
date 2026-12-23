@@ -33,7 +33,10 @@ def run(run_id: str, repo: Path, app_dir: str | None = None) -> dict:
     )
     lock = store.read_json(app / "package-lock.json", {})
     locked = lock.get("packages", {}).get(f"node_modules/{package}", {}).get("version") if package else None
+    served = next((label for name, label in (("next", "Next.js"), ("gatsby", "Gatsby"), ("@remix-run/react", "Remix"), ("expo", "Expo"),
+                                             ("react-native", "React Native")) if name in deps), None) if framework == "react" else None
     profile = {
+        "buildTool": served,
         "framework": framework,
         "declaredVersion": deps.get(package) if package else None,
         "installedVersion": locked,

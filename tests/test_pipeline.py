@@ -1,5 +1,6 @@
 """End-to-end runs of the real graph and agents. Only npm and `ng build` are faked."""
 import os
+import re
 import time
 import shutil
 import subprocess
@@ -331,8 +332,6 @@ class Pipeline(unittest.TestCase):
             return real_verify(clone, run_dir, label, baseline)
 
         graph.verify.run, graph.setup.upgrade_hops, graph.setup.upgrade = skipped, (lambda profile, catalog: [20]), (lambda *a: None)
-        real_add, legacy_seen = graph.setup.add_library, []
-        graph.setup.add_library = lambda app, package, log, legacy=False, **kw: (legacy_seen.append(legacy), real_add(app, package, log, legacy, **kw))[1]
         try:
             run = self.start()
             self.decide(run)
@@ -344,10 +343,8 @@ class Pipeline(unittest.TestCase):
             self.assertEqual(state["gate"]["step"], HOME)
             self.assertEqual(self.decide(run)["status"], "completed")
             self.assertIn("pui-lib-button", self.template(run))
-            self.assertEqual(legacy_seen, [True], "the library is installed tolerating the old Angular")
         finally:
             graph.verify.run, graph.setup.upgrade_hops, graph.setup.upgrade = real_verify, real_hops, real_upgrade
-            graph.setup.add_library = real_add
 
     def test_a_step_skipped_by_mistake_can_be_run_again(self):
         from pod import graph
@@ -415,7 +412,7 @@ class Pipeline(unittest.TestCase):
         finally:
             graph.setup.upgrade_hops, graph.setup.upgrade = real_hops, real_upgrade
 
-    def test_install_retries_when_the_library_in_package_json_clashes_with_old_angular(self):
+    def test_a_library_that_clashes_with_old_angular_does_not_stop_the_install(self):
         from pod.agents import setup
         calls = []
 
@@ -432,7 +429,8 @@ class Pipeline(unittest.TestCase):
         finally:
             setup.shell.run = real_run
             os.environ["POD_FAKE_BUILD"] = flag
-        self.assertIn("--legacy-peer-deps", calls[-1])
+        self.assertEqual(len(calls), 1, "the first try already has the flag")
+        self.assertIn("--legacy-peer-deps", calls[0])
 
     def test_finished_run_installs_and_builds_your_folder_and_can_check_again(self):
         app = self.copy_of_app()
@@ -720,6 +718,41 @@ class Pipeline(unittest.TestCase):
         finally:
             llm.available, llm.migrate_shell, llm.migrate_component, llm.repair = real
 
+    def test_a_repair_of_lost_behaviour_gets_the_files_and_a_repaired_step_stays(self):
+        from unittest import mock
+        from pod.agents import llm, trace
+        repaired = []
+
+        def convert(app, paths, items, catalog, **_):  # the answer forgets the click handler
+            file = app / "src/app/inline.ts"
+            if "src/app/inline.ts" in paths:
+                self.before = file.read_text(encoding="utf-8")
+                file.write_text(re.sub(r"\(click\)=\"[^\"]*\"", "", self.before), encoding="utf-8")
+            return llm.Edits(files=[], notes=[])
+
+        def repair(app, changed, error, catalog, *_):
+            repaired.append((changed, error))
+            if "src/app/inline.ts" in changed:
+                (app / "src/app/inline.ts").write_text(self.before.replace("<button", "<button data-x"), encoding="utf-8")
+            return []
+
+        source = self.copy_of_app()
+        (source / "ui/src/app/inline.ts").write_text(
+            "import { Component } from '@angular/core';\n@Component({ selector: 'app-inline', template: `<button (click)=\"go()\">Go</button>` })\n"
+            "export class InlineComponent { go() {} }\n", encoding="utf-8")
+        with mock.patch.object(llm, "available", lambda: (True, "fake")), mock.patch.object(llm, "check_sign_in", lambda: (True, "")), \
+             mock.patch.object(llm, "migrate_component", convert), mock.patch.object(llm, "repair", repair), \
+             mock.patch.dict(os.environ, {"POD_AI_PARALLEL": "1"}):
+            run = self.start_with_ai(source)
+            self.decide(run)
+            state = self.decide(run, selection=["button"])
+            while state["status"] == "waiting" and state["gate"].get("step") != INLINE:
+                state = self.decide(run)
+        lost = [(files, error) for files, error in repaired if "go()" in error]
+        self.assertEqual(len(lost), 1, "asked once, before a build")
+        self.assertIn("src/app/inline.ts", lost[0][0], "the file to repair is sent")
+        self.assertEqual(state["gate"]["kind"], "review", "the repaired step is offered for review, not rolled back")
+
     def test_the_ai_agent_can_be_turned_on_later_and_the_skipped_shell_run_again(self):
         from pod.agents import llm
         app = self.copy_of_app()
@@ -910,6 +943,27 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(state["status"], "failed")
         self.assertEqual(state["steps"]["library"]["status"], "failed")
         self.assertNotIn(HOME, state["steps"])
+        runner.drive(run, None)  # retry
+        state = store.read_json(store.RUNS / run / "state.json")
+        self.assertEqual(state["gate"]["step"], "library")
+
+    def test_without_access_to_the_library_the_run_stops_before_the_slow_part_and_retry_goes_on(self):
+        from pod import graph
+        real = graph.setup.check_library_access
+
+        def refused(app, version):
+            raise graph.setup.NoLibraryAccess("not installed (E404).\n\nConfigure .npmrc with your GitLab personal access token")
+
+        graph.setup.check_library_access = refused
+        try:
+            run = self.start()
+            self.decide(run)
+            state = self.decide(run, selection=["button"])
+        finally:
+            graph.setup.check_library_access = real
+        self.assertEqual(state["status"], "failed")
+        self.assertIn("Configure .npmrc", state["error"])
+        self.assertEqual(state["steps"]["prepare"]["summary"], "not installed (E404). See the message below.")
         runner.drive(run, None)  # retry
         state = store.read_json(store.RUNS / run / "state.json")
         self.assertEqual(state["gate"]["step"], "library")

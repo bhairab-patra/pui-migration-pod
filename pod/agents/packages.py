@@ -156,7 +156,9 @@ def run(app: Path, log: Path) -> dict:
                     pkg.get(section, {}).pop(name, None)
             store.write_json(app / "package.json", pkg)
         else:
-            shell.check(["npm", "uninstall", *removed, "--ignore-scripts", "--legacy-peer-deps", "--no-audit", "--no-fund"], app, log=log)
+            setup.use_your_npmrc(app)
+            shell.check(["npm", "uninstall", *removed, *setup.NPM_FLAGS], app, log=log)
+            setup.add_missing_peers(app, log, save=True)
         notes = [f"removed package {name}" for name in removed] + notes
     for line in notes[:12]:
         shell.say("Packages agent: " + line)

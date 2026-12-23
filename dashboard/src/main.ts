@@ -179,6 +179,28 @@ class App {
     return { total: all.length, check: all.filter((r) => ['big', 'blank'].includes(r.now.verdict.level)).length };
   });
   readonly zoom = signal<{ src: string; title: string } | null>(null);
+  // ---- every call to the AI model: what was asked, what came back and whether it passed the checks
+  readonly ai = signal<{ calls: any[]; models: any[] }>({ calls: [], models: [] });
+  readonly aiOnly = signal(false);  // show only the calls that did not help
+  readonly aiCall = signal<{ call: any; prompt: string; answer: string } | null>(null);
+  readonly aiRows = computed(() => {
+    const titles = new Map(this.rows().map((r: any) => [r.key, r.title]));
+    return this.ai().calls.map((c) => ({ ...c, where: titles.get(c.step) ?? (c.step ? this.title(c.step) : 'prepared ahead'), result: this.aiResult(c) }))
+      .filter((c) => !this.aiOnly() || c.result.color === 'danger').reverse();
+  });
+  /** One word for what became of an answer: the checks decide when they have run, else what the pod did with it. */
+  aiResult(c: any): { label: string; color: 'success' | 'warning' | 'danger' | 'info' } {
+    if (c.verdict === 'passed') return { label: 'passed', color: 'success' };
+    if (c.verdict === 'failed') return { label: 'failed checks', color: 'danger' };
+    if (['failed', 'refused', 'unreadable', 'cut off', 'declined', 'stopped'].includes(c.outcome)) return { label: c.outcome, color: 'danger' };
+    return { label: c.outcome, color: c.outcome === 'waiting' ? 'warning' : 'info' };
+  }
+  shortModel(name: string) { return name.replace(/^.*?(?=claude-)/, ''); }
+  async openAi(call: any) {
+    try {
+      this.aiCall.set({ call, ...(await this.get(`/api/runs/${this.data().state.runId}/ai/${call.n}`)) });
+    } catch { this.error.set('The text of this call was not kept (POD_AI_TRACE=0).'); }
+  }
   shot(file: string, step?: string) { return `/api/runs/${this.data().state.runId}/shots/${step ? step + '/' : ''}${file}`; }
   /** The badge colour for a status word. */
   tone(status?: string): 'success' | 'warning' | 'danger' | 'info' {
@@ -287,6 +309,9 @@ class App {
     if (same === this.seen) return;  // nothing changed: leave the page alone, so it does not flicker
     this.seen = same;
     this.data.set(data);
+    if (data.state.aiUsage) {
+      try { this.ai.set(await this.get(`/api/runs/${id}/ai`)); } catch { /* an older pod has no list of calls */ }
+    } else this.ai.set({ calls: [], models: [] });
   }
 
   setMode(mode: string) {

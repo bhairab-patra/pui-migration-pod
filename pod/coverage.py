@@ -54,14 +54,20 @@ def _digest(path: Path) -> str:
     return hashlib.sha1(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() if path.is_file() else ""
 
 
+# What was written, until rules 5, when the agent left something without saying why. Such an entry explains nothing, so the
+# element is looked at again.
+NO_REASON_THEN = "looked at by the AI agent and kept as it was"
+NO_REASON = "not converted, and the AI agent did not say why. Press Try again, or convert it by hand"
+
+
 def reviewed(source: str, app: Path) -> dict[str, dict[str, str]]:
     """file -> {element: why it was kept}, only for files that are exactly as the agent left them."""
     entries = store.read_json(_ledger(source), {})
-    return {file: e["kept"] for file, e in entries.items()
-            if e.get("rules") == RULES and e.get("digest") == _digest(app / file)}
+    return {file: {element: why for element, why in e["kept"].items() if why != NO_REASON_THEN} for file, e in entries.items()
+            if "kept" in e and e.get("rules") == RULES and e.get("digest") == _digest(app / file)}
 
 
-def remember(source: str, app: Path, files: list[str], kept: list[dict], catalog: dict, only=None) -> None:
+def remember(source: str, app: Path, files: list[str], kept: list[dict], catalog: dict, only=None, by: str = "") -> None:
     """After the agent has converted these files: note what stayed, against the file's content now.
     `only(element)` limits this to one phase; what was noted for the other phases is kept."""
     entries = store.read_json(_ledger(source), {})
@@ -75,9 +81,15 @@ def remember(source: str, app: Path, files: list[str], kept: list[dict], catalog
             entries.pop(file, None)
             continue
         reasons = {k.get("element", ""): k.get("reason", "") for k in kept if k.get("file") in (file, None, "")}
-        entries[file] = {"digest": _digest(app / file), "rules": RULES, "at": store.now(), "kept": {
-            **carried, **{e: reasons.get(e) or "looked at by the AI agent and kept as it was" for e in elements}}}
+        entries[file] = {"digest": _digest(app / file), "rules": RULES, "at": store.now(), "by": by, "kept": {
+            **carried, **{e: reasons.get(e) or NO_REASON for e in elements}}}
     store.write_json(_ledger(source), entries)
+
+
+def kept_by_other_models(source: str, app: Path, model: str) -> int:
+    """Files left as they are on the word of another AI model than the one in use now."""
+    entries, current = store.read_json(_ledger(source), {}), reviewed(source, app)
+    return sum(1 for file in current if entries[file].get("by") and entries[file]["by"] != model)
 
 
 def forget(source: str, files: list[str]) -> None:

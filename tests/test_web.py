@@ -1,4 +1,5 @@
 """React and plain HTML apps: their own agents, install and wiring. npm, builds and the AI are faked."""
+import json
 import os
 import shutil
 import sys
@@ -68,7 +69,7 @@ class Web(unittest.TestCase):
 
     def ai(self, answer):
         """A stand-in AI agent: `answer(task, path, text)` returns the new file text."""
-        def fake(task, folder, paths, catalog, focus, effort, max_tokens, system=None, schema=llm.Edits):
+        def fake(task, folder, paths, catalog, focus, effort, max_tokens, system=None, schema=llm.Edits, light=False):
             if schema is web.Analysis:
                 return web.Analysis(shell_files=[], menu_kind="none", notes=[], files=[web.FilePlan(
                     path="src/App.jsx", items=[web.Use(element="button", tag="pui-lib-button", count=1),
@@ -121,10 +122,15 @@ class Web(unittest.TestCase):
         app, calls = react_app(), []
         with mock.patch.dict(os.environ, {"POD_FAKE_BUILD": ""}), \
              mock.patch.object(shell, "run", lambda cmd, cwd, **k: (calls.append(cmd), (0, ""))[1]):
-            setup.install(app, app / "log.txt", legacy=True)
             setup.install(app, app / "log.txt")
+            library = app / "node_modules" / "@solifi" / "platform-ui-lib"
+            library.mkdir(parents=True)
+            (library / "package.json").write_text('{"peerDependencies": {"@angular/core": "^20.0.0"}}', encoding="utf-8")
+            pkg = json.loads((app / "package.json").read_text(encoding="utf-8"))
+            pkg.setdefault("dependencies", {})["@solifi/platform-ui-lib"] = "1.1.0"
+            (app / "package.json").write_text(json.dumps(pkg), encoding="utf-8")
+            self.assertEqual(setup.missing_peers(app), [])
         self.assertIn("--legacy-peer-deps", calls[0])
-        self.assertNotIn("--legacy-peer-deps", calls[1])
 
     def test_deleting_runs_removes_only_the_pods_records(self):
         app = react_app()

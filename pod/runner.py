@@ -53,9 +53,9 @@ def _redo_input(compiled, run_id: str, key: str) -> tuple[dict, str]:
         values.update(allow_ai=bool(record.get("allowAi")))
         values = graph.replan(values, record.get("retryFiles"))
     elif key.startswith("skip:upgrade-"):
-        values.update(goto="library", hops=[], legacy_peers=True, queue=[], queue_built=False)
+        values.update(goto="library", hops=[], queue=[], queue_built=False)
     elif key.startswith("upgrade-"):
-        values.update(goto="upgrade", hops=[int(key.split("-")[1])], legacy_peers=False, queue=[], queue_built=False)
+        values.update(goto="upgrade", hops=[int(key.split("-")[1])], queue=[], queue_built=False)
     elif key == "library":
         # After an earlier step runs again, the components are worked out afresh: the old list was already used up.
         values.update(goto="library", queue=[], queue_built=False)

@@ -425,7 +425,7 @@ def _project(target: Path, tech: str, log: Path) -> bool:
     """Create the project when there is none. Returns True when one was created."""
     if framework_of(target) == tech:
         if tech != "html" and not (target / "node_modules").is_dir():
-            setup.install(target, log, legacy=tech != "angular")
+            setup.install(target, log)
         return False
     if target.is_dir() and not any(target.iterdir()):
         target.rmdir()  # the scaffolding tools want to make the folder themselves
@@ -442,7 +442,7 @@ def _scaffold(target: Path, tech: str, log: Path) -> None:
         setup.install(target, log)
     elif tech == "react":
         shell.check(["npx", "--yes", "create-vite@latest", name, "--template", "react-ts"], root, log=log)
-        setup.install(target, log, legacy=True)
+        setup.install(target, log)
     else:
         target.mkdir(parents=True)
         (target / "index.html").write_text(

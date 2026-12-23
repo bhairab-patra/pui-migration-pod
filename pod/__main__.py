@@ -17,6 +17,9 @@ def main():
     p = commands.add_parser("validate", help="compare an app folder with its last commit: is everything still possible?")
     p.add_argument("app", help="the migrated app folder (a git repository)")
     p.add_argument("--json", action="store_true", help="print the full report as JSON")
+    p = commands.add_parser("model-check", help="try an AI model on small sample components before you migrate with it (uses tokens)")
+    p.add_argument("--model", help="the model to try; without it, the one in .env")
+    p.add_argument("--yes", action="store_true", help="do not ask before the calls are made")
     args = parser.parse_args()
 
     if args.command == "index":
@@ -26,6 +29,10 @@ def main():
         import sys
         from . import validate_cli
         sys.exit(validate_cli.main(args.app, args.json))
+    elif args.command == "model-check":
+        import sys
+        from . import model_check
+        sys.exit(model_check.main(args.model, args.yes))
     else:
         server.serve(getattr(args, "port", 8765), not getattr(args, "no_browser", False))
 

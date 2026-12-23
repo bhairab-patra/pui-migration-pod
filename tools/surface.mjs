@@ -46,7 +46,8 @@ function surface(unit) {
     }
     for (const a of node.attributes ?? []) {
       if (a.name === 'formControlName' || a.name === 'formGroupName' || a.name === 'formArrayName') out.controls.push(a.value);
-      if (a.name === 'routerLink' || a.name === 'href') out.links.push(a.value);
+      // <link href> and <base href> load a file or set the root: they are not somewhere a person can go.
+      if (a.name === 'routerLink' || (a.name === 'href' && !/^(link|base)$/i.test(tag))) out.links.push(a.value);
       if (/^(placeholder|title|label|aria-label)$/.test(a.name) && a.value) out.labels.push(a.value);
     }
     out.elements.push({ tag, line: line(node), attrs, row: inRow || ROW.test(tag) || attrs.some((x) => x.n === 'matRowDef' || x.n === 'cdkRowDef') });

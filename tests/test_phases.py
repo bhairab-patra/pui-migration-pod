@@ -37,14 +37,14 @@ class Library(unittest.TestCase):
         def fake(app_, package, *a, **k):
             calls.append(package)
             if package.startswith("@solifi"):
-                raise RuntimeError("npm install failed:\nE404")
+                raise RuntimeError("npm error code E404\nnpm error 404 GET https://registry.npmjs.org/@solifi%2fplatform-ui-lib")
             return package
 
         env = {k: v for k, v in os.environ.items() if k != "POD_USE_BUNDLED_LIBRARY"}
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(setup, "add_library", fake):
             with self.assertRaises(RuntimeError) as raised:
                 setup.add_library_from_registry_first(app, "1.1.0", "vendor/x.tgz", app / "l.log")
-            self.assertIn("POD_LIBRARY_REGISTRY", str(raised.exception))
+            self.assertIn("Configure .npmrc with your GitLab personal access token", str(raised.exception))
             self.assertEqual(calls, ["@solifi/platform-ui-lib@1.1.0"])  # the tarball was never tried
             os.environ["POD_USE_BUNDLED_LIBRARY"] = "1"
             self.assertEqual(setup.add_library_from_registry_first(app, "1.1.0", "vendor/x.tgz", app / "l.log"), "vendor/x.tgz")

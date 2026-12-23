@@ -48,8 +48,9 @@ def static_check(repo: Path, catalog: dict) -> dict:
     return parity.compare(changed_files(repo), before, after, catalog)
 
 
-def attach(result: dict, repo: Path, catalog: dict) -> dict:
-    """Add the static findings to a verification result and decide again whether the step stands."""
+def attach(result: dict, repo: Path, catalog: dict, static: dict | None = None) -> dict:
+    """Add the static findings to a verification result and decide again whether the step stands.
+    `static`: the findings, when they were just worked out for exactly this code."""
     if not enabled():
         return result
     if result.get("buildError"):
@@ -57,7 +58,7 @@ def attach(result: dict, repo: Path, catalog: dict) -> dict:
     shape = result.setdefault("parity", {"findings": [], "proved": [], "unverified": []})
     shape["findings"] = [f for f in shape["findings"] if f["source"] != "static"]
     try:
-        static = static_check(repo, catalog)
+        static = static["check"]() if static and "check" in static else static or static_check(repo, catalog)
     except Exception as error:  # the agent never breaks a step by failing itself: it says so and the person decides
         shape["findings"].append({"source": "static", "unit": "validation agent", "severity": "warn", "kind": "agent-error",
                                   "what": f"the static behaviour check could not run: {str(error)[-200:]}", "fix": "", "evidence": ""})

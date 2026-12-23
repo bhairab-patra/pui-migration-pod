@@ -11,7 +11,9 @@ CONTROLS_JS = """() => {
   const seen = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const out = {fields: 0, buttons: [], links: [], tabs: 0, checks: 0, selects: 0, headings: []};
-  const label = (el) => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.value || el.getAttribute('placeholder') || '').trim().replace(/\\s+/g, ' ').slice(0, 40);
+  // text put inside a library button is not part of its inner button: ask the library element
+  const outer = (el) => { const h = el.getRootNode().host; return h ? h.textContent : ''; };
+  const label = (el) => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.value || el.getAttribute('placeholder') || outer(el) || '').trim().replace(/\\s+/g, ' ').slice(0, 40);
   const visit = (root) => {
     for (const el of root.querySelectorAll('*')) {
       if (el.shadowRoot) visit(el.shadowRoot);

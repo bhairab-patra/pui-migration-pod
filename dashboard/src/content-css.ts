@@ -20,6 +20,8 @@ tr.child th { font-weight: 400; }
 tr.child td { color: var(--muted); }
 tr.off { opacity: .55; }
 .tight { white-space: nowrap; width: 1%; }
+pre.ai-text { max-height: 340px; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 1200px) { tr.child th, tr.child ~ tr th, tr:has(~ tr.child) th { white-space: normal; min-width: 150px; } }
 th.todo { width: 38%; }
 pre { background: var(--pui-neutral-900); color: var(--pui-neutral-100); padding: 14px 16px; border-radius: var(--pui-radius-md); max-height: 420px; overflow: auto; font-size: 12px; line-height: 1.5; margin: 8px 0; }
 pre.log { max-height: 340px; white-space: pre-wrap; word-break: break-word; }

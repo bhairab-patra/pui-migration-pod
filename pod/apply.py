@@ -149,7 +149,7 @@ def check_folder(run_id: str) -> dict | None:
     shell.say("=== your folder: installing packages (npm install, scripts off)")
     try:
         if (app / "package.json").exists():
-            setup.install(app, log, **({"legacy": True} if web.is_web(framework) else {}))
+            setup.install(app, log)
         if os.environ.get("POD_FAKE_BUILD"):  # tests only
             result["ok"] = True
         elif web.is_web(framework):

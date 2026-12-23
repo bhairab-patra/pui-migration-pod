@@ -330,6 +330,19 @@ def compare(paths: list[str], read_before: Callable[[str], str | None], read_aft
             "units": checked, "stale": stale_entries(catalog)}
 
 
+def must_stay(app: Path, files: list[str], catalog: dict, owner: str) -> list[str]:
+    """Features of elements like `owner` in these files that no library component has: such an element is right to stay."""
+    def read(path: str) -> str | None:
+        p = app / path
+        return p.read_text(encoding="utf-8", errors="ignore") if p.is_file() else None
+
+    units = units_of(files, read)
+    surf = surfaces(units)
+    return sorted({f["label"] for key, (code, tpl) in units.items() for unit in [Unit(key, code, tpl, surf.get(key, {}))]
+                   for f in load_map()["features"]
+                   if f.get("gap") and f.get("fallback") == "keep" and re.search(owner, f["owner"]) and _hit(unit, f["detect"])})
+
+
 # ---- before a change: tell the AI agent what must survive --------------------------------------------------------
 
 def contract(app: Path, files: list[str], catalog: dict) -> str:

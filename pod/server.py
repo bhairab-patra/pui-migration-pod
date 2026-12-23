@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import generate, indexer, runner, store
-from .agents import llm, setup
+from .agents import llm, setup, trace
 
 UI = Path(__file__).resolve().parent.parent / "dashboard" / "dist" / "browser"
 FILES = {"state": "state.json", "profile": "app-profile.json",
@@ -102,6 +102,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_run(match[1]))
         if match := re.fullmatch(r"/api/runs/([\w-]+)/shots/([\w-]+)/(\d+\.png)", path):
             return self._file(store.RUNS / match[1] / "shots" / match[2] / match[3])
+        if match := re.fullmatch(r"/api/runs/([\w-]+)/ai", path):
+            return self._json(trace.summary(match[1]))
+        if match := re.fullmatch(r"/api/runs/([\w-]+)/ai/(\d{1,6})", path):
+            texts = {kind: trace.text(match[1], int(match[2]), kind) for kind in ("prompt", "answer")}
+            return self._json(texts) if texts["prompt"] is not None else self.send_error(404)
         if match := re.fullmatch(r"/api/runs/([\w-]+)/patch", path):
             return self._file(store.RUNS / match[1] / "migration.patch", download=f"{match[1]}.patch")
         if match := re.fullmatch(r"/api/runs/([\w-]+)/validation", path):

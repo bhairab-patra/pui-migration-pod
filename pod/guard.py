@@ -16,6 +16,8 @@ _SECRETS = [
     (re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}"), "Anthropic key"),
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}"), "GitHub token"),
     (re.compile(r"\bnpm_[A-Za-z0-9]{30,}"), "npm token"),
+    (re.compile(r"\bgl[a-z]{2,6}-[A-Za-z0-9_\-.]{16,}"), "GitLab token"),
+    (re.compile(r"(?<=:_authToken=)(?!\$\{|<|\[|YOUR_)[^\s'\"]{8,}"), "npm token"),
     (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), "Slack token"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), "JWT"),
     (re.compile(r"(?i)\b(aws_secret_access_key|aws_session_token)\b\s*[:=]\s*['\"]?[A-Za-z0-9/+=]{16,}"), "AWS secret"),
