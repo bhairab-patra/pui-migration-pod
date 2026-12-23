@@ -192,6 +192,24 @@ Each phase is finished, built and page-checked (and the validation agent run) be
 4. **P3 tables and dialogs.**
 5. Old UI packages removed, then dead code and formatting.
 
+## Custom blocks (markup with no standard name)
+
+A tile such as `<a class="cat" *ngFor ... routerLink>` has no name the pod could look up. It is found by what it looks like and does
+(`pod/agents/blocks.py`, no AI): the class is styled like a component (border, radius, shadow or background, from the component's own
+CSS, its inline `styles`, or `styles.css`) **and** the element is repeated (`*ngFor` / `@for`) or clickable. Templates in `.html` files
+and templates written inside the TypeScript are both read. These blocks are part of **P2**. For each one the AI agent decides: replace
+it with the library component that fits (keeping href / routerLink / click handlers / loops / conditions), or keep it with a reason.
+The same build, page-diff, behaviour-contract and review checks as any other step apply, so a wrong guess is rolled back.
+
+To correct the pod, add `pod-migration.json` to the app folder (nothing needs marking up front):
+
+```json
+{"blocks": [{"match": "a.cat", "as": "card"}, {"match": ".promo", "keep": true}, {"match": "li.row", "file": "orders", "as": "list item"}]}
+```
+
+`as` forces a block to be migrated to that kind of component; `keep` leaves it alone. `match` is `tag`, `.class` or `tag.class`.
+`POD_CUSTOM_BLOCKS=0` turns the search off.
+
 ## Repeat runs are quick
 
 What is unchanged is not done again (`pod/cache.py`; every result is keyed by a hash of exactly what it was made from):

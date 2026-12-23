@@ -5,11 +5,13 @@ The ledger adds the other half: what the AI agent looked at and had to keep. Whi
 is not sent to the agent again; a new or edited file is.
 """
 import hashlib
+import os
 from pathlib import Path
 
 from . import store
+from .agents import blocks
 
-RULES = 4  # raise this when the pod learns to convert more, so kept elements are tried again
+RULES = 5  # raise this when the pod learns to convert more, so kept elements are tried again
 DONE = "library"
 
 
@@ -34,8 +36,12 @@ def mapping(catalog: dict) -> dict[str, str]:
 def candidates(app: Path, catalog: dict) -> list[dict]:
     """Every element in the app that still has a library component to move to."""
     known = mapping(catalog)
-    return [{"element": o["element"], "replacement": known[o["element"]], "file": o["file"], "line": o["line"]}
-            for o in scan(app)["occurrences"] if o["kind"] != "migrated" and o["element"] in known]
+    seen = scan(app)["occurrences"]
+    found = [{"element": o["element"], "replacement": known[o["element"]], "file": o["file"], "line": o["line"]}
+             for o in seen if o["kind"] != "migrated" and o["element"] in known]
+    if os.environ.get("POD_CUSTOM_BLOCKS", "1") != "0":  # markup with no standard name: found by how it looks and what it does
+        found += blocks.candidates(app, {(o["file"], o["line"]) for o in seen})
+    return found
 
 
 def _ledger(source: str) -> Path:

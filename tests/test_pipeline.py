@@ -1,5 +1,6 @@
 """End-to-end runs of the real graph and agents. Only npm and `ng build` are faked."""
 import os
+import time
 import shutil
 import subprocess
 import sys
@@ -286,6 +287,16 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(state["steps"][HOME]["status"], "rejected")
         self.assertEqual(state["status"], "completed")
         self.assertNotIn("pui-lib-", self.template(run))
+        # 'Run again' on that one component runs only it (components are queued by id: file + phase)
+        runner.redo(run, HOME)
+        deadline = time.time() + 120
+        while store.read_json(store.RUNS / run / "state.json")["status"] == "running" and time.time() < deadline:
+            time.sleep(0.5)
+        state = store.read_json(store.RUNS / run / "state.json")
+        self.assertEqual((state["status"], state["gate"]["step"]), ("waiting", HOME), "the one step is asked about again")
+        state = self.decide(run)
+        self.assertEqual(state["steps"][HOME]["status"], "committed")
+        self.assertIn("pui-lib-", self.template(run))
 
     def test_skipping_a_running_step_undoes_it_and_goes_on(self):
         from pod import graph

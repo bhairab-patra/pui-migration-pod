@@ -13,7 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from . import apply, cache, coverage, guard, indexer, phases, shell, store
-from .agents import dependency, discovery, inventory, llm, packages, setup, validate, verify, web
+from .agents import blocks, dependency, discovery, inventory, llm, packages, setup, validate, verify, web
 
 # Element types the codemod can migrate on its own, in the order they run.
 CODEMOD = ["button", "input", "textarea"]
@@ -587,7 +587,7 @@ def _pending(state, shell_files: set[str], app: Path | None = None, phase: int |
     for item in coverage.candidates(app, indexer.latest()):
         if item["element"] in codemod_types and item["element"] not in chosen:
             continue  # unticked at the plan screen
-        if item["element"] in LAYOUT_ELEMENTS and item["file"] in shell_files:
+        if (item["element"] in LAYOUT_ELEMENTS or item["element"] == blocks.ELEMENT) and item["file"] in shell_files:
             continue  # the app shell step takes care of it
         if phase and phases.of(item["element"]) != phase:
             continue

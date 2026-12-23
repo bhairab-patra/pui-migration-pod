@@ -66,7 +66,7 @@ def _redo_input(compiled, run_id: str, key: str) -> tuple[dict, str]:
         component = next((c for c in (state_of(run_id).get("components") or []) if c["key"] == key), None)
         if not component:
             raise Refused("This step cannot be repeated.")
-        values.update(goto="migrate", queue=[component["path"]], queue_built=True, auto_approve=False)
+        values.update(goto="migrate", queue=[graph._id(component)], queue_built=True, auto_approve=False)
     else:
         raise Refused("This step cannot be repeated.")
     thread = f"{run_id}:{secrets.token_hex(2)}"

@@ -146,21 +146,38 @@ class App {
     return gate?.step ? this.data().changes[gate.step] : null;
   });
   readonly skippable = computed(() => /^(upgrade|library|migrate)/.test(this.data()?.state.current ?? ''));
-  /** Every step that took screenshots, for the Screenshots card. */
-  readonly shotSteps = computed<TabItem[]>(() => {
+  /** One entry per page (not per step): the original page, how it looks now, and how it looked after each step. */
+  readonly shotRoutes = computed<any[]>(() => {
     const titles = new Map<string, string>(this.rows().map((r: any) => [r.key, r.title]));
-    return Object.entries<any>(this.data()?.changes ?? {}).filter(([, c]) => c?.verification?.pages?.length)
-      .map(([key, c]) => ({ id: key, label: titles.get(key) ?? this.title(key), badge: c.verification.pages.length }));
+    const pages = new Map<string, any>();
+    for (const [key, c] of Object.entries<any>(this.data()?.changes ?? {})) {
+      for (const p of c?.verification?.pages ?? []) {
+        const entry = pages.get(p.route) ?? { route: p.route, name: p.route === '/' ? 'Home' : p.route, before: '', steps: [] };
+        if (p.before && !entry.before) entry.before = p.before;
+        entry.steps.push({ key, title: titles.get(key) ?? this.title(key), image: p.image, percent: p.changedPercent, blank: !!p.blank, verdict: this.verdict(p) });
+        pages.set(p.route, entry);
+      }
+    }
+    return [...pages.values()].map((e) => ({ ...e, now: e.steps[e.steps.length - 1] }));
   });
-  readonly shotTab = signal('');
-  readonly shotKey = computed(() => { const s = this.shotSteps(); return s.some((x) => x.id === this.shotTab()) ? this.shotTab() : (s[s.length - 1]?.id ?? ''); });
-  readonly shotPages = computed<any[]>(() => this.data()?.changes?.[this.shotKey()]?.verification?.pages ?? []);
-  /** The pages of the chosen step as small tabs: one page is shown at a time, however many there are. */
+  /** In plain words: how far a page is from the original. */
+  verdict(p: { changedPercent?: number; percent?: number; blank?: boolean }): { level: 'same' | 'small' | 'big' | 'blank'; label: string; color: string } {
+    const percent = p.changedPercent ?? p.percent;
+    if (p.blank) return { level: 'blank', label: 'Page is blank', color: 'warning' };
+    if (percent === undefined) return { level: 'same', label: 'No comparison yet', color: 'info' };
+    if (percent < 1) return { level: 'same', label: 'Looks the same', color: 'success' };
+    if (percent < 10) return { level: 'small', label: 'Small differences', color: 'info' };
+    return { level: 'big', label: 'Looks different', color: 'warning' };
+  }
   readonly shotPageTab = signal('');
-  readonly shotPageItems = computed<TabItem[]>(() => this.shotPages().map((p) => ({ id: p.route, label: p.route === '/' ? 'Home' : p.route })));
-  readonly shotPageKey = computed(() => { const s = this.shotPages(); return s.some((p) => p.route === this.shotPageTab()) ? this.shotPageTab() : (s[0]?.route ?? ''); });
-  readonly shotPage = computed<any>(() => this.shotPages().find((p) => p.route === this.shotPageKey()));
-  readonly shotCount = computed(() => this.shotSteps().reduce((n, s) => n + Number(s.badge ?? 0), 0));
+  readonly shotPageItems = computed<TabItem[]>(() => this.shotRoutes().map((r) => ({ id: r.route, label: r.name, badge: ['big', 'blank'].includes(r.now.verdict.level) ? '!' : undefined })));
+  readonly shotPageKey = computed(() => { const s = this.shotRoutes(); return s.some((r) => r.route === this.shotPageTab()) ? this.shotPageTab() : (s[0]?.route ?? ''); });
+  readonly shotPage = computed<any>(() => this.shotRoutes().find((r) => r.route === this.shotPageKey()));
+  readonly shotCount = computed(() => this.shotRoutes().length);
+  readonly shotSummary = computed(() => {
+    const all = this.shotRoutes();
+    return { total: all.length, check: all.filter((r) => ['big', 'blank'].includes(r.now.verdict.level)).length };
+  });
   readonly zoom = signal<{ src: string; title: string } | null>(null);
   shot(file: string, step?: string) { return `/api/runs/${this.data().state.runId}/shots/${step ? step + '/' : ''}${file}`; }
   /** The badge colour for a status word. */

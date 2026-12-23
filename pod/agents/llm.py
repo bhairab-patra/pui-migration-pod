@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from .. import guard, shell, store, tables
 from .. import phases
-from . import parity
+from . import blocks, parity
 
 
 
@@ -396,6 +396,20 @@ TABLE_ELEMENTS = {"table", "mat-table", "p-table", "nz-table", "ag-grid-angular"
 INSIST = """A previous attempt left these tables in place. Convert them now, using the equivalents in the rules above.
 Keep one only if a behaviour has no equivalent at all, and then name that exact behaviour in `kept`."""
 # Elements that are swapped one for one: less thinking is needed, so the answer comes sooner.
+CUSTOM_RULES = """
+
+Custom blocks (element "custom-block"): markup written for this app that has no standard component name, found by the pod
+because its class is styled like a component and it is repeated or clickable. For EACH one listed below decide:
+- it is a card, tile, badge, chip, list row, menu item, tab or similar: replace it with the library component that fits
+  (see the catalog), pass its text, link and data through the inputs, and keep EVERY behaviour: href / routerLink with its
+  query parameters, (click) handlers, *ngFor / @for, conditions, accessible names. Keep the app's own class only for placing
+  it in the layout (grid cell, spacing, a CSS variable such as --c); the look now comes from the library, so remove the CSS
+  that painted the old box;
+- or it has no fitting library component, or replacing it would lose behaviour: leave it exactly as it is and list it in
+  `kept` with element "custom-block" and one clear reason.
+Never invent a component or input that is not in the catalog. Say in notes what each replaced block became."""
+
+
 SIMPLE = {"button", "textarea", "label", "switch", "mat-checkbox", "input:text", "input:email", "input:password",
           "input:tel", "input:url", "input:search", "input:number"}
 
@@ -417,6 +431,9 @@ def _component_request(app: Path, paths: list[str], items: list[dict], catalog: 
         shell.say("Table analysis:\n" + analysis)
         listing += ("\n\nTable analysis (made by the pod from what each table does; use the library table it names unless "
                     f"the code clearly needs another):\n{analysis}")
+    custom = [i for i in items if i["element"] == "custom-block"]
+    if custom:  # markup with no standard name: the pod found it by its look and behaviour, the agent decides what it becomes
+        listing += CUSTOM_RULES + "\n" + blocks.describe(custom)
     try:  # what these files do today, so the answer can be held to it (and the validation agent checks it afterwards)
         contract = parity.contract(app, paths, catalog)
     except Exception as error:
@@ -493,6 +510,8 @@ def _focus(element: str, replacement: str) -> list[str]:
     words = re.findall(r"[A-Z][a-z]+", replacement.removeprefix("Pui").removesuffix("Component"))
     word = "-".join(words).lower() or replacement.lower()
     tables = ["table", "modal", "dialog", "select", "combobox", "input", "switch", "button", "icon", "badge", "pagination"]
+    if element == "custom-block":  # no name to go by: the catalog entries that a hand-made tile, card or row may become
+        return ["card", "badge", "chip", "list", "menu", "tabs", "link", "button", "icon", "avatar", "tile", "tag", "accordion", "alert"]
     extra = {"mat-table": tables, "table": tables, "p-table": tables, "button": ["button", "icon"], "switch": ["switch"],
              "service:snackbar": ["toast"], "mat-dialog": ["modal", "dialog"]}
     return [word, *extra.get(element, [])]
