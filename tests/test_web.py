@@ -16,8 +16,8 @@ sys.path.insert(0, str(PROJECT))
 
 from langgraph.types import Command  # noqa: E402
 
-from pod import indexer, runner, store  # noqa: E402
-from pod.agents import llm, web  # noqa: E402
+from pod import indexer, runner, shell, store  # noqa: E402
+from pod.agents import llm, setup, verify, web  # noqa: E402
 
 TAGS = ["app-shell", "header", "sidebar", "button", "input", "tag"]
 
@@ -163,6 +163,124 @@ class Web(unittest.TestCase):
         self.assertIn('src="vendor/platform-ui/pui-elements.js"', (app / "index.html").read_text(encoding="utf-8"))
         self.assertIn('src="../vendor/platform-ui/pui-elements.js"', (app / "pages" / "a.html").read_text(encoding="utf-8"))
         self.assertEqual(state["steps"]["library"]["status"], "committed")
+
+    # ---- roll back ----
+
+    def roll_back(self, run, key, answer=None):
+        """Roll back one step with the real check (only npm, the build tool and the browser are stand-ins).
+        `answer(command)` may return (exit code, output) for a command; returns the commands and the state."""
+        real, commands = shell.run, []
+
+        def command(cmd, cwd, **options):
+            if cmd[0] == "git":
+                return real(cmd, cwd, **options)
+            commands.append(" ".join(cmd))
+            return (answer and answer(commands[-1])) or (0, "")
+
+        installs = []
+
+        def install(app, log):
+            installs.append(app)
+            vite = app / "node_modules" / "vite" / "bin" / "vite.js"
+            vite.parent.mkdir(parents=True, exist_ok=True)
+            vite.write_text("", encoding="utf-8")
+
+        with mock.patch.dict(os.environ, {"POD_FAKE_BUILD": ""}), mock.patch.object(shell, "run", command), \
+             mock.patch.object(setup, "install", install), mock.patch.object(verify, "_screens", lambda *a: ([], None)):
+            runner.rollback(run, key)
+            runner._active[run].join()
+        return commands, installs, store.read_json(store.RUNS / run / "state.json")
+
+    def convert(self, task, text):
+        if "layout FIRST" in task:
+            return text.replace("<main>", '<><pui-lib-header appTitle="r" /><main>').replace("</main>", "</main></>")
+        return text.replace("<button>Go</button>", "<pui-lib-button><span>Go</span></pui-lib-button>")
+
+    def head(self, run):
+        return shell.git(store.WORK / run, "rev-parse", "HEAD")
+
+    def test_a_react_step_is_rolled_back_with_the_react_build(self):
+        app, run, _ = self.run_with(self.convert)
+        commands, installs, state = self.roll_back(run, "migrate-src_App_jsx")
+        self.assertIsNone(state["error"])
+        self.assertEqual(state["steps"]["migrate-src_App_jsx"]["status"], "reverted")
+        self.assertTrue(any("vite.js build" in c for c in commands), commands)
+        self.assertFalse(any("ng.js" in c for c in commands), "no Angular build for a React app")
+        self.assertEqual(len(installs), 1, "another run may have taken this one's packages")
+        code = (app / "src" / "App.jsx").read_text(encoding="utf-8")
+        self.assertNotIn("<pui-lib-button", code, "out of your folder too")
+        self.assertIn("<pui-lib-header", code, "the other step stays")
+
+    def test_a_roll_back_that_breaks_the_app_is_undone_and_says_why(self):
+        app, run, _ = self.run_with(self.convert)
+        before, code = self.head(run), (app / "src" / "App.jsx").read_text(encoding="utf-8")
+        _, _, state = self.roll_back(run, "migrate-src_App_jsx", lambda c: (1, "App.jsx: Boom is not defined") if "vite" in c else None)
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(state["steps"]["migrate-src_App_jsx"]["status"], "committed")
+        self.assertIn("Boom is not defined", state["error"], "the real reason is shown")
+        self.assertEqual(self.head(run), before)
+        self.assertEqual((app / "src" / "App.jsx").read_text(encoding="utf-8"), code, "your folder is as it was")
+
+    def test_a_crash_during_the_roll_back_leaves_the_step_in_place(self):
+        _, run, _ = self.run_with(self.convert)
+        before = self.head(run)
+
+        def crash(command):
+            raise OSError("node is not installed")
+        _, _, state = self.roll_back(run, "migrate-src_App_jsx", crash)
+        self.assertIn("node is not installed", state["error"])
+        self.assertEqual(self.head(run), before, "the half-done roll back is not kept in the pod's copy")
+
+        def stop(command):  # the Stop button
+            raise shell.Cancelled()
+        _, _, state = self.roll_back(run, "migrate-src_App_jsx", stop)
+        self.assertEqual((state["status"], state["steps"]["migrate-src_App_jsx"]["status"]), ("completed", "committed"))
+        self.assertIn("stopped by you", state["error"])
+        self.assertEqual(self.head(run), before)
+
+    def test_a_step_under_a_later_change_is_not_rolled_back_and_says_what_to_do(self):
+        def answer(task, text):  # both steps change the same line
+            if "layout FIRST" in task:
+                return self.convert(task, text)
+            return text.replace("appTitle=", "class='x' appTitle=")
+        _, run, state = self.run_with(answer)
+        self.assertEqual(state["steps"]["migrate-src_App_jsx"]["status"], "committed", state["steps"])
+        before = self.head(run)
+        _, _, state = self.roll_back(run, "migrate-shell")
+        self.assertIn("later step", state["error"])
+        self.assertEqual(self.head(run), before)
+        self.assertEqual(shell.git(store.WORK / run, "status", "--porcelain"), "")
+
+    def test_the_library_stays_while_a_step_uses_it(self):
+        def add(app, package, log, **options):  # what `npm install` does to package.json
+            pkg = json.loads((app / "package.json").read_text(encoding="utf-8"))
+            pkg["dependencies"]["@solifi/platform-ui-lib"] = "1.1.0"
+            (app / "package.json").write_text(json.dumps(pkg), encoding="utf-8")
+            return "@solifi/platform-ui-lib@1.1.0"
+        with mock.patch.object(setup, "add_library", add):
+            app, run, _ = self.run_with(self.convert)
+        self.assertIn("platform-ui-lib", (app / "package.json").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(runner.Refused, "Roll back first: .*App.jsx.*layout"):
+            runner.rollback(run, "library")
+        for key in ("migrate-src_App_jsx", "migrate-shell", "library"):
+            _, installs, state = self.roll_back(run, key)
+            self.assertEqual(state["steps"][key]["status"], "reverted", state["error"])
+        self.assertTrue(installs, "package.json changed, so the packages are installed again")
+        self.assertNotIn("platform-ui-lib", (app / "package.json").read_text(encoding="utf-8"))
+        self.assertNotIn("pui", (app / "src" / "main.jsx").read_text(encoding="utf-8"))
+
+    def test_a_plain_html_step_is_rolled_back_without_any_build(self):
+        app = Path(tempfile.mkdtemp(prefix="pod-app-"))
+        page = "<html><head></head><body><button>Go</button></body></html>"
+        (app / "index.html").write_text(page, encoding="utf-8")
+        run, state = self.run_all(app)
+        self.assertIn("platform-ui", (app / "index.html").read_text(encoding="utf-8"), state)
+        commands, installs, state = self.roll_back(run, "library")
+        self.assertIsNone(state["error"])
+        self.assertEqual(state["steps"]["library"]["status"], "reverted")
+        self.assertEqual((commands, installs), ([], []), "nothing to build or install")
+        self.assertEqual((app / "index.html").read_text(encoding="utf-8"), page)
+        self.assertFalse((app / "vendor" / "platform-ui" / "pui-elements.js").exists())
 
 
 def tearDownModule():

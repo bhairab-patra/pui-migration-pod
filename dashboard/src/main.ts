@@ -3,7 +3,7 @@ import { Help } from './help';
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, effect, signal, provideZonelessChangeDetection } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { TooltipComponent, BadgeComponent, ButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, ModalComponent, FileUploadButtonComponent, PuiSelectComponent, PuiTextareaComponent, PuiTableComponent, PuiTabsComponent, SpinnerComponent, TableColumn, TabItem, UploadProgressComponent } from '@solifi/platform-ui-lib';
+import { TooltipComponent, BadgeComponent, ButtonComponent, IconButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, ModalComponent, FileUploadButtonComponent, PuiSelectComponent, PuiTextareaComponent, PuiTableComponent, PuiTabsComponent, SpinnerComponent, TableColumn, TabItem, UploadProgressComponent } from '@solifi/platform-ui-lib';
 
 const STEP_NAMES: Record<string, string> = {
   'switch-library': 'Switch library',
@@ -13,7 +13,7 @@ const STEP_NAMES: Record<string, string> = {
 
 @Component({
   selector: 'app-root',
-  imports: [TooltipComponent, PuiSelectComponent, PuiTextareaComponent, FileUploadButtonComponent, ModalComponent, PuiTabsComponent, Help, BadgeComponent, ButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, PuiTableComponent, SpinnerComponent, UploadProgressComponent, DecimalPipe],
+  imports: [TooltipComponent, PuiSelectComponent, PuiTextareaComponent, FileUploadButtonComponent, ModalComponent, PuiTabsComponent, Help, BadgeComponent, ButtonComponent, IconButtonComponent, CardComponent, HeaderComponent, PuiCheckboxComponent, PuiConfirmDialogComponent, PuiEmptyStateComponent, PuiInputComponent, PuiTableComponent, SpinnerComponent, UploadProgressComponent, DecimalPipe],
   templateUrl: './app.html',
 })
 class App {
@@ -22,6 +22,8 @@ class App {
   /** The run is doing something right now (not paused, not waiting for a person). */
   readonly working = computed(() => this.data()?.state.status === 'running' && !this.data()?.state.paused);
   readonly formCss = contentCss + equalCss;
+  // Quiet until you point at it, then red: it sits on every card.
+  readonly deleteCss = '.pui-icon-btn { background: transparent; border-color: transparent; color: var(--pui-neutral-600); } .pui-icon-btn:hover:not(:disabled) { background: var(--pui-error-50); border-color: transparent; color: var(--pui-error-600); }';
   readonly emptyCss = contentCss + equalCenterCss;
   readonly css = contentCss;  // goes into every library card through [customCss]
   readonly help = signal(false);
@@ -55,9 +57,15 @@ class App {
   readonly env = signal<any>(null);
   readonly runs = signal<any[]>([]);
   readonly confirmDelete = signal<string[]>([]);  // the runs waiting for a yes in the popup
-  readonly chosen = signal<string[]>([]);  // the runs ticked in the list
-  readonly selectable = computed<string[]>(() => this.runs().filter((r) => r.status !== 'running').map((r) => r.runId));
+  readonly chosen = signal<string[]>([]);  // the runs that Select all ticked
+  readonly selectable = computed<string[]>(() => this.runs().filter((r) => r.status !== 'running' && !this.deleting().includes(r.runId)).map((r) => r.runId));
   readonly picked = computed(() => this.chosen().filter((id) => this.selectable().includes(id)));
+  readonly allPicked = computed(() => this.picked().length > 0 && this.picked().length === this.selectable().length);
+  readonly deleteTitle = computed(() => {
+    const ids = this.confirmDelete();
+    const run = ids.length === 1 && this.runs().find((r) => r.runId === ids[0]);
+    return run ? `Delete ${this.name(run.source)} (${run.runId})?` : `Delete ${ids.length} runs?`;
+  });
   readonly data = signal<any>(null);
   readonly creating = signal(false);
   readonly sending = signal(false);
@@ -447,10 +455,6 @@ class App {
     } finally {
       this.deleting.update((l) => l.filter((x) => x !== id));
     }
-  }
-
-  pick(id: string, on: boolean) {
-    this.chosen.update((list) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id)));
   }
 
   pickAll(on: boolean) {

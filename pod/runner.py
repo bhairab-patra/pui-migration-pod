@@ -13,8 +13,8 @@ from pathlib import Path
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
-from . import apply, graph, indexer, shell, store
-from .agents import llm, verify
+from . import apply, cache, graph, indexer, shell, store
+from .agents import llm, setup, verify
 
 _active: dict[str, threading.Thread] = {}
 _controls: dict[str, shell.Control] = {}
@@ -350,25 +350,93 @@ def stop(run_id: str) -> None:
     _control(run_id).stop()
 
 
-def _rollback(run_id: str, key: str, step: dict) -> None:
-    run_dir, repo = store.RUNS / run_id, store.WORK / run_id
-    profile = store.read_json(run_dir / "app-profile.json")
+def _undo(repo: Path, step: dict, steps: dict) -> None:
+    """`git revert` of one step. When a later change is on the same lines, say which step has to go first."""
     try:
         shell.git(repo, "revert", "--no-edit", step["commit"])
-        result = verify.run(repo / profile["appDir"], run_dir, f"revert-{key}", store.read_json(run_dir / "verify-baseline.json"))
+    except RuntimeError:
+        files = [f for f in shell.git(repo, "diff", "--name-only", "-z", "--diff-filter=U").split("\0") if f]
+        if not files:
+            raise
+        later = [s.get("title") or k for k, s in steps.items() if s.get("status") == "committed" and s.get("commit")
+                 and s["commit"] != step["commit"]
+                 and shell.git(repo, "rev-list", "-1", f"{step['commit']}..{s['commit']}", "--", *files)
+                 and set(files) & set(shell.git(repo, "show", "--name-only", "-z", "--format=", s["commit"]).split("\0"))]
+        raise RuntimeError(f"A later step changed the same lines in {', '.join(files)}. "
+                           + (f"Roll back first: {', '.join(later)}." if later else "Undo that later change first.")) from None
+
+
+def _rollback(run_id: str, key: str, step: dict, status: str) -> None:
+    """Undo one approved step in the pod's copy, check the app as after any step, then write it to your folder.
+    Whatever goes wrong before that check has passed, everything is as it was."""
+    run_dir, repo = store.RUNS / run_id, store.WORK / run_id
+    control = _controls[run_id] = shell.Control()
+    control.live, control.run_id = run_dir / "live.log", run_id
+    shell.CURRENT.set(control)
+    before, installed = None, False
+    app = repo
+    try:
+        state = state_of(run_id)
+        profile = store.read_json(run_dir / "app-profile.json")
+        app = repo / profile["appDir"]
+        before, packages = shell.git(repo, "rev-parse", "HEAD"), cache.packages_key(app)
+        shell.say(f"=== {key}: rolling back")
+        _undo(repo, step, state["steps"])
+        # The step may have changed package.json, and another run may have taken this one's packages (cache.restore_packages).
+        # Plain HTML pages are checked as they are: the library's files are next to them, no packages are needed.
+        if profile["framework"] != "html" and (app / "package.json").exists() \
+                and (cache.packages_key(app) != packages or not (app / "node_modules").exists()):
+            installed = True
+            setup.install(app, run_dir / "logs" / "install.log")
+        result = verify.run(app, run_dir, f"revert-{key}", store.read_json(run_dir / "verify-baseline.json"),
+                            **graph._technology({"profile": profile}))
         if not result["ok"]:
-            shell.git(repo, "reset", "--quiet", "--hard", "HEAD~1")
-            raise RuntimeError("The app does not pass without this step (a later step depends on it).")
-        base = state_of(run_id)["base"]
-        (run_dir / "migration.patch").write_text(shell.git(repo, "diff", "--binary", base, "HEAD") + "\n",
-                                                 encoding="utf-8", newline="")
-        store.update_state(run_id, status="completed", error=None,
-                           step=(key, {**step, "status": "reverted", "summary": "rolled back by a person"}))
+            raise RuntimeError("The app does not pass its checks without this step, so the step stays. "
+                               "A later step may need it.\n" + verify.problems(result)[:1500])
+        patch = shell.git(repo, "diff", "--binary", state["base"], "HEAD") + "\n"
+    except (Exception, shell.Cancelled, shell.Skipped) as error:
+        shell.CURRENT.set(None)  # clean up without being stopped again
+        try:
+            if before:
+                shell.git(repo, "reset", "--quiet", "--hard", before)
+                if installed and (app / "node_modules").exists() and not cache.installed(app):
+                    setup.install(app, run_dir / "logs" / "install.log")  # the packages of the code that is back now
+        except Exception as problem:
+            store.audit(run_id, "cleanup_failed", error=str(problem)[-500:])
+        stopped = isinstance(error, (shell.Cancelled, shell.Skipped))
+        why = "Roll back stopped by you; nothing was changed." if stopped else f"Roll back failed; nothing was changed. {str(error)[:1800]}"
+        control.say(f"=== {key}: {why}")
+        _controls.pop(run_id, None)
+        store.update_state(run_id, status=status, paused=False, error=why)
+        return
+    problem = None
+    try:  # from here on the step is out; what follows only reports it
+        (run_dir / "migration.patch").write_text(patch, encoding="utf-8", newline="")
+        store.update_state(run_id, step=(key, {**step, "status": "reverted", "summary": "rolled back by a person"}))
+        graph._count({"run_id": run_id, "repo": str(repo), "source": state["source"], "profile": profile})
         apply.sync(run_id)  # take the change back out of your folder too
         store.audit(run_id, "reverted", step=key, by=getpass.getuser())
+        control.say(f"=== {key}: rolled back")
     except Exception as error:
-        shell.run(["git", "revert", "--abort"], repo)
-        store.update_state(run_id, status="completed", error=f"Roll back failed: {str(error)[-800:]}")
+        problem = f"The step was rolled back, but your folder could not be updated: {str(error)[-800:]}"
+        control.say(problem)
+    finally:
+        _controls.pop(run_id, None)
+        store.update_state(run_id, status=status, paused=False, error=problem)
+
+
+def _needed_by(steps: dict, key: str) -> list[str]:
+    """Approved steps that cannot work without this one, the last one first: that is the order to undo them in. A build does not always notice: to React and to the browser
+    a library element without the library is just an unknown tag, and the page would silently lose it."""
+    def needs(other: str) -> bool:
+        if key == "library":
+            return other.startswith("migrate-")
+        if key.startswith("upgrade-"):
+            return other == "library" or other.startswith("migrate-") \
+                or other.startswith("upgrade-") and int(other.split("-")[1]) > int(key.split("-")[1])
+        return False
+    found = [s for k, s in steps.items() if s.get("status") == "committed" and s.get("commit") and needs(k)]
+    return [s.get("title") or "a later step" for s in sorted(found[::-1], key=lambda s: s.get("at") or "", reverse=True)]
 
 
 def rollback(run_id: str, key: str) -> None:
@@ -378,5 +446,8 @@ def rollback(run_id: str, key: str) -> None:
         raise Refused("Roll back is available once the run has finished.")
     if not step or step["status"] != "committed" or not step.get("commit"):
         raise Refused("That step has nothing to roll back.")
+    if users := _needed_by(state["steps"], key):
+        raise Refused(f"Other steps need this one. Roll back first: {', '.join(users[:5])}"
+                      + (f" and {len(users) - 5} more." if len(users) > 5 else "."))
     store.update_state(run_id, status="running")
-    _spawn(run_id, _rollback, run_id, key, step)
+    _spawn(run_id, _rollback, run_id, key, step, state["status"])

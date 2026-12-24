@@ -18,14 +18,14 @@
     <pui-lib-tabs [customCss]="css" class="nav-tabs" variant="pill" size="sm" [panel]="false" [tabs]="navTabs()" [activeTab]="mode()" (tabChange)="setMode($event.id)"></pui-lib-tabs>
     }
     @if (mode() === 'migrate') {
-    @if (selectable().length) {
+    @if (runs().length > 1) {
       <div class="bulk">
-        <pui-lib-checkbox label="Select all" [checked]="picked().length === selectable().length" [indeterminate]="picked().length > 0 && picked().length < selectable().length" (checkedChange)="pickAll($event)"></pui-lib-checkbox>
-        <pui-lib-button size="sm" variant="secondary" [disabled]="!picked().length" (buttonClick)="confirmDelete.set(picked())">Delete selected ({{ picked().length }})</pui-lib-button>
+        <pui-lib-checkbox label="Select all" [disabled]="!selectable().length" [checked]="allPicked()" (checkedChange)="pickAll($event)"></pui-lib-checkbox>
+        @if (allPicked()) { <pui-lib-button size="sm" variant="secondary" (buttonClick)="confirmDelete.set(picked())">Delete all ({{ picked().length }})</pui-lib-button> }
       </div>
     }
     @for (r of runs(); track r.runId) {
-      <div class="run">
+      <div class="run" [class.leaving]="deleting().includes(r.runId)">
         <pui-lib-card [customCss]="css" variant="default" size="sm" [clickable]="true" [accent]="!creating() && data()?.state.runId === r.runId" (cardClick)="open(r.runId)">
           <div class="run-card">
             <pui-lib-badge size="sm" [dot]="true" [color]="tone(r.status)">{{ r.status }}</pui-lib-badge>
@@ -34,9 +34,9 @@
           </div>
         </pui-lib-card>
         @if (r.status !== 'running') {
-          <div class="cleanup">
-            <pui-lib-checkbox label="Select" [disabled]="deleting().includes(r.runId)" [checked]="picked().includes(r.runId)" (checkedChange)="pick(r.runId, $event)"></pui-lib-checkbox>
-            <pui-lib-button size="sm" variant="tertiary-outline" [loading]="deleting().includes(r.runId)" [disabled]="deleting().includes(r.runId)" [attr.aria-label]="'Delete run ' + r.runId" (buttonClick)="confirmDelete.set([r.runId])">{{ deleting().includes(r.runId) ? 'Deleting…' : 'Delete' }}</pui-lib-button>
+          <div class="run-delete">
+            @if (deleting().includes(r.runId)) { <pui-lib-spinner size="sm" role="status" aria-label="Deleting"></pui-lib-spinner> }
+            @else { <pui-lib-icon-button [customCss]="deleteCss" icon="trash" size="sx" variant="tertiary-outline" title="Delete" [ariaLabel]="'Delete run ' + name(r.source) + ' ' + r.runId" (buttonClick)="confirmDelete.set([r.runId])"></pui-lib-icon-button> }
           </div>
         }
       </div>
@@ -51,7 +51,7 @@
     }
     } @else {
     @for (g of gens(); track g.runId) {
-      <div class="run">
+      <div class="run" [class.leaving]="deleting().includes(g.runId)">
         <pui-lib-card [customCss]="css" variant="default" size="sm" [clickable]="true" [accent]="!genCreating() && gen()?.runId === g.runId" (cardClick)="openGen(g.runId)">
           <div class="run-card">
             <pui-lib-badge size="sm" [dot]="true" [color]="tone(g.status)">{{ g.status }}</pui-lib-badge>
@@ -60,9 +60,9 @@
           </div>
         </pui-lib-card>
         @if (g.status !== 'running') {
-          <div class="cleanup">
-            <span></span>
-            <pui-lib-button size="sm" variant="tertiary-outline" [loading]="deleting().includes(g.runId)" [disabled]="deleting().includes(g.runId)" [attr.aria-label]="'Delete ' + g.runId" (buttonClick)="deleteGen(g.runId)">{{ deleting().includes(g.runId) ? 'Deleting…' : 'Delete' }}</pui-lib-button>
+          <div class="run-delete">
+            @if (deleting().includes(g.runId)) { <pui-lib-spinner size="sm" role="status" aria-label="Deleting"></pui-lib-spinner> }
+            @else { <pui-lib-icon-button [customCss]="deleteCss" icon="trash" size="sx" variant="tertiary-outline" title="Delete" [ariaLabel]="'Delete ' + name(g.target) + ' ' + g.runId" (buttonClick)="deleteGen(g.runId)"></pui-lib-icon-button> }
           </div>
         }
       </div>
@@ -609,7 +609,7 @@
 
 <pui-lib-confirm-dialog tone="danger" confirmLabel="Yes, delete" cancelLabel="Keep"
   [open]="confirmDelete().length > 0"
-  [title]="'Delete ' + confirmDelete().length + (confirmDelete().length === 1 ? ' run?' : ' runs?')"
+  [title]="deleteTitle()"
   message="The run history, screenshots, patch and roll back are removed for good."
   description="Your app folders and the changes already made in them stay as they are."
   (confirmed)="deleteRuns()" (cancelled)="confirmDelete.set([])" (closed)="confirmDelete.set([])"></pui-lib-confirm-dialog>
