@@ -1,0 +1,16 @@
+<app-page-header></app-page-header>
+<app-ai-banner></app-ai-banner>
+
+<div class="layout" [class.start]="app.loaded() && app.mode() === 'migrate' && !migration.runs().length">
+  <app-sidebar></app-sidebar>
+  <main>
+    @if (!app.loaded()) { <div class="loading"><pui-lib-spinner type="dots" label="Loading…"></pui-lib-spinner></div> }
+    <app-alerts></app-alerts>
+    @if (app.mode() === 'generate') { <app-generation-page></app-generation-page> } @else { <app-migration-page></app-migration-page> }
+  </main>
+</div>
+
+<app-delete-dialog></app-delete-dialog>
+<app-help [open]="app.help()" (closed)="app.help.set(false)"></app-help>
+<app-ai-call-dialog></app-ai-call-dialog>
+<app-screenshot-zoom></app-screenshot-zoom>

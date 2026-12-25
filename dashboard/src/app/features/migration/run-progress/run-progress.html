@@ -1,0 +1,22 @@
+@let d = run();
+@if (view.progress(); as p) {
+  <pui-lib-card [customCss]="css" class="card overall" aria-label="Migration progress">
+    <div class="overall-head">
+      <strong class="percent">{{ p.percent }}%</strong>
+      <span>{{ p.done }} of {{ p.total }} steps done · {{ p.left }} left@if (p.parts) { · {{ p.partsDone }} of {{ p.parts }} components }@if (d.state.coverage; as cov) { · {{ cov.done }} of {{ cov.total }} elements on the library }</span>
+      <pui-lib-badge size="sm" [dot]="true" [color]="tone(d.state.status)">{{ d.state.status }}</pui-lib-badge>
+    </div>
+    <pui-lib-upload-progress [customCss]="view.working() ? barBusyCss : barCss" label="Whole migration" [progress]="p.percent"></pui-lib-upload-progress>
+    @if (view.controls(); as c) {
+      <div class="row">
+        <pui-lib-button [disabled]="!c.start || feedback.sending()" (buttonClick)="migration.goOn()">▶ Start</pui-lib-button>
+        <pui-lib-button variant="secondary" [disabled]="!c.pause || feedback.sending()" (buttonClick)="migration.act('pause')">⏸ Pause</pui-lib-button>
+        <pui-lib-button variant="tertiary-outline" [disabled]="!c.stop || feedback.sending()" (buttonClick)="migration.stop()">■ Stop</pui-lib-button>
+        @if (c.ended && c.installed && !d.state.allowAi && app.env()?.ai?.available) { <pui-lib-button variant="secondary" (buttonClick)="migration.act('remaining', { allowAi: true })">Turn on the AI agent and start</pui-lib-button> }
+        @if (c.ended && c.installed) { <span class="muted">Start migrates what is left in this run, including files you added since.</span> }
+      </div>
+    }
+    @if (d.state.note) { <p><strong>{{ d.state.note }}</strong></p> }
+    <p class="muted">@if (p.working && p.now) { Now: {{ p.now }} } @else if (d.state.status === 'waiting') { Waiting for your decision }@if (d.state.aiUsage; as u) { · AI agent: {{ u.calls }} calls, {{ u.billed | number }} tokens used }</p>
+  </pui-lib-card>
+}

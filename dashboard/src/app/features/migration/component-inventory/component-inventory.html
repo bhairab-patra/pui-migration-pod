@@ -1,0 +1,11 @@
+@let m = manifest();
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Component inventory <span class="muted">(as found at the start)</span></h2>
+  <p>{{ m.totals.elements }} elements in {{ m.filesScanned }} templates, {{ m.totals.unmatched }} with no library match.</p>
+  @for (i of m.items; track i.element) {
+    <details><summary><strong>{{ i.element }}</strong>: {{ i.count }} uses in {{ i.files }} files → {{ i.replacement || 'no match' }}</summary>
+      <table>@for (u of i.usages; track $index) { <tr><td><code>{{ u.file }}:{{ u.line }}</code></td><td>{{ u.bindings.join(' ') }}</td></tr> }</table>
+    </details>
+  }
+  @for (e of m.parseErrors; track $index) { <p class="error">Could not read {{ e.file }}: {{ e.message }}</p> }
+</pui-lib-card>

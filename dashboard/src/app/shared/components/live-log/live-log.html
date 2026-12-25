@@ -1,0 +1,6 @@
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Live output</h2>
+  @if (command()) { <p class="muted">Running now: <code>{{ command() }}</code></p> }
+  <pre id="livelog" class="log">{{ log.text() }}</pre>
+  <p class="muted"><a [href]="'/api/runs/' + runId() + '/live.log'">Download the full log</a></p>
+</pui-lib-card>

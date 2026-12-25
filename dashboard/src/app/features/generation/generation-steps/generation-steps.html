@@ -1,0 +1,15 @@
+@let g = run();
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Steps</h2>
+  <table>
+    @for (s of generation.steps(); track s.key) {
+      <tr>
+        <th>{{ s.title }}</th>
+        <td><pui-lib-badge size="sm" [dot]="true" [color]="tone(s.status)">{{ s.status }}</pui-lib-badge></td>
+        <td>{{ s.summary }}</td>
+        <td class="retry"><pui-lib-button size="sm" variant="tertiary-outline" [disabled]="!generation.canRetryStep($index) || feedback.sending()" [attr.aria-label]="'Retry ' + s.title" (buttonClick)="generation.retryStep(s.key)">{{ s.status === 'passed' ? 'Run again' : 'Retry' }}</pui-lib-button></td>
+      </tr>
+    }
+  </table>
+  @if (g.error) { <p class="error">{{ g.error }}</p> }
+</pui-lib-card>

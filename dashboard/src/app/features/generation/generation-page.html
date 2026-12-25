@@ -1,0 +1,10 @@
+@if (generation.creating()) {
+  <app-generation-form></app-generation-form>
+} @else if (generation.current(); as run) {
+  <app-generation-progress [run]="run"></app-generation-progress>
+  @if (run.status === 'completed') { <app-follow-up></app-follow-up> }
+  <app-generation-steps [run]="run"></app-generation-steps>
+  @if (run.result) { <app-generation-result [run]="run"></app-generation-result> }
+  <app-generation-requests [run]="run"></app-generation-requests>
+  @if (log.text()) { <app-live-log [runId]="run.runId"></app-live-log> }
+}

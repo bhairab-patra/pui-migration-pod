@@ -1,0 +1,3 @@
+@if (app.env() && !app.env()?.ai.available && app.env()?.ai.detail) {
+  <pui-lib-card [customCss]="css" class="banner" variant="warning" size="sm">The AI agent is not ready: {{ app.env()?.ai.detail }} The migration still works without it, but the app shell and anything the codemod cannot convert will be left for you.</pui-lib-card>
+}

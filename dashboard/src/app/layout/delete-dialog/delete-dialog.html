@@ -1,0 +1,6 @@
+<pui-lib-confirm-dialog tone="danger" confirmLabel="Yes, delete" cancelLabel="Keep"
+  [open]="selection.toConfirm().length > 0"
+  [title]="selection.title()"
+  message="The run history, screenshots, patch and roll back are removed for good."
+  description="Your app folders and the changes already made in them stay as they are."
+  (confirmed)="selection.deleteConfirmed()" (cancelled)="selection.toConfirm.set([])" (closed)="selection.toConfirm.set([])"></pui-lib-confirm-dialog>

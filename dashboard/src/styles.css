@@ -1,44 +1,5 @@
-/* The page itself: the library header on top, the run list on the left, the work area on the right. */
-:root { --line: var(--pui-border-default); --muted: var(--pui-neutral-600); --bad: var(--pui-error-600); --bg: var(--pui-neutral-100); }
-* { box-sizing: border-box; }
-html, body { height: 100%; overflow: hidden; }
-app-root { display: flex; flex-direction: column; height: 100vh; }
-body { margin: 0; font: 14px/1.5 var(--pui-font-family); background: var(--bg); color: var(--pui-neutral-900); }
-pui-lib-header { display: block; flex: none; z-index: 10; }
-.header-actions { display: flex; gap: 16px; align-items: center; }
-/* Header and run list stay put; only the work area in the middle scrolls. */
-.layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; padding: 0 24px; width: 100%; max-width: 1600px; margin: 0 auto; }
-nav > .nav-tabs { margin-bottom: 16px; }
-nav { display: flex; flex-direction: column; overflow-y: auto; padding: 24px 0; min-height: 0; }
-main { min-width: 0; min-height: 0; overflow-y: auto; padding: 24px 0; }
-@media (max-width: 800px) { .layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 0; padding: 0 16px; } nav { max-height: 32vh; padding: 12px 4px; } main { padding: 12px 4px; } }
-.card { display: block; margin-bottom: 20px; }
-.run { position: relative; margin-bottom: 14px; }
-.run.leaving > pui-lib-card { opacity: .55; pointer-events: none; }
-.run-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; word-break: break-word; }
-/* Delete sits on the card's bottom right corner, beside the card in the page so a click on it never opens the run. */
-.run-delete { position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; }
-.bulk { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; min-height: 40px; margin-bottom: 12px; padding: 0 4px; }
-.muted { color: var(--muted); }
-.banner { flex: none; display: block; margin: 0; border-radius: 0; }
-/* First start, no runs yet: the two cards sit side by side at one height. */
-.layout.start { flex: none; align-content: start; }
-.layout.start nav, .layout.start main { overflow: visible; }
-.layout.start nav > pui-lib-card { flex: 1; }
-.layout.start main > .card { height: 100%; margin-bottom: 0; }
-/* Scrolling works with the wheel, touch and keys, but no scrollbar is drawn. */
-/* The first load: the spinner sits in the middle of the whole page, under the header. */
-.loading { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: var(--bg); }
-nav, main { scrollbar-width: none; -ms-overflow-style: none; }
-nav::-webkit-scrollbar, main::-webkit-scrollbar { display: none; }
-
-
-/* Messages float at the top right: they never push the page down. */
-.alerts { position: fixed; top: 16px; right: 16px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
-.alert { pointer-events: auto; display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 8px; border: 1px solid; box-shadow: 0 6px 20px rgba(0,0,0,.14); font-size: 14px; line-height: 1.4; animation: alert-in .18s ease; }
-.alert span { flex: 1; white-space: pre-wrap; word-break: break-word; }
-.alert button { all: unset; cursor: pointer; padding: 0 4px; opacity: .7; }
-.alert button:hover { opacity: 1; }
-.alert-info { background: #eaf4f4; border-color: #9fbebf; color: #0b3d3f; }
-.alert-error { background: #fdecec; border-color: #e5a0a0; color: #7a1d1d; }
-@keyframes alert-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+/* The page itself. What sits inside a library card is styled from app/shared/styles. */
+@import './styles/base.css';
+@import './styles/layout.css';
+@import './styles/run-list.css';
+@import './styles/alerts.css';

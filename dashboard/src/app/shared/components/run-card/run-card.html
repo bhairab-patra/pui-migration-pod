@@ -1,0 +1,15 @@
+<div class="run" [class.leaving]="deleting()">
+  <pui-lib-card [customCss]="css" variant="default" size="sm" [clickable]="true" [accent]="active()" (cardClick)="opened.emit()">
+    <div class="run-card">
+      <pui-lib-badge size="sm" [dot]="true" [color]="tone(status())">{{ status() }}</pui-lib-badge>
+      <strong>{{ title() }}</strong>
+      <span class="muted">{{ details() }}</span>
+    </div>
+  </pui-lib-card>
+  @if (status() !== 'running') {
+    <div class="run-delete">
+      @if (deleting()) { <pui-lib-spinner size="sm" role="status" aria-label="Deleting"></pui-lib-spinner> }
+      @else { <pui-lib-icon-button [customCss]="deleteCss" icon="trash" size="sx" variant="tertiary-outline" title="Delete" [ariaLabel]="deleteLabel()" (buttonClick)="deleted.emit()"></pui-lib-icon-button> }
+    </div>
+  }
+</div>

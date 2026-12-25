@@ -1,0 +1,13 @@
+@for (g of generation.list(); track g.runId) {
+  <app-run-card [status]="g.status" [title]="folderName(g.target)" [details]="g.tech + ' · ' + g.runId.slice(4)" [deleteLabel]="'Delete ' + folderName(g.target) + ' ' + g.runId"
+    [active]="!generation.creating() && generation.current()?.runId === g.runId" [deleting]="app.deleting().includes(g.runId)"
+    (opened)="generation.open(g.runId)" (deleted)="generation.remove(g.runId)"></app-run-card>
+} @empty {
+  @if (app.loaded()) {
+    <pui-lib-card [customCss]="css">
+      <pui-lib-empty-state icon="dashboard" size="sm" title="No generated UIs yet" description="Describe a screen and the pod writes it with platform UI library components. Every generation is listed here and can be undone.">
+        <pui-lib-button actions size="sm" (buttonClick)="generation.openForm()">New UI generate</pui-lib-button>
+      </pui-lib-empty-state>
+    </pui-lib-card>
+  }
+}

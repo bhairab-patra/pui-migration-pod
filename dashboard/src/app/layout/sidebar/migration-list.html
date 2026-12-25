@@ -1,0 +1,19 @@
+@if (migration.runs().length > 1) {
+  <div class="bulk">
+    <pui-lib-checkbox label="Select all" [disabled]="!selection.selectable().length" [checked]="selection.allPicked()" (checkedChange)="selection.pickAll($event)"></pui-lib-checkbox>
+    @if (selection.allPicked()) { <pui-lib-button size="sm" variant="secondary" (buttonClick)="selection.toConfirm.set(selection.picked())">Delete all ({{ selection.picked().length }})</pui-lib-button> }
+  </div>
+}
+@for (r of migration.runs(); track r.runId) {
+  <app-run-card [status]="r.status" [title]="folderName(r.source)" [details]="r.runId" [deleteLabel]="'Delete run ' + folderName(r.source) + ' ' + r.runId"
+    [active]="!migration.creating() && migration.data()?.state.runId === r.runId" [deleting]="app.deleting().includes(r.runId)"
+    (opened)="migration.open(r.runId)" (deleted)="selection.toConfirm.set([r.runId])"></app-run-card>
+} @empty {
+  @if (app.loaded()) {
+    <pui-lib-card [customCss]="emptyCss">
+      <pui-lib-empty-state icon="dashboard" size="sm" title="No migrations yet" description="Start your first migration to move an app to the platform UI library. Every run is listed here with its progress, so you can open it, continue it or delete it later.">
+        @if (!migration.creating()) { <pui-lib-button actions size="sm" (buttonClick)="migration.creating.set(true)">Start a migration</pui-lib-button> }
+      </pui-lib-empty-state>
+    </pui-lib-card>
+  }
+}

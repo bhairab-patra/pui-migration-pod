@@ -306,6 +306,8 @@ py -3.13 -m venv venv
 cd tools; npm install; cd ..\dashboard; npm install; npm run build; cd ..
 ```
 
+The code of the web page is in `dashboard/src`; [dashboard/README.md](dashboard/README.md) shows the folders and where to look for what.
+
 The library is indexed once per version, from the UI or with
 `python -m pod index <built library folder | git URL>`.
 

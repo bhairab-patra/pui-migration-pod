@@ -1,0 +1,36 @@
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Does every page still look right?
+    <pui-lib-badge size="sm" [dot]="true" [color]="shots.summary().check ? 'warning' : 'success'">
+      {{ shots.summary().check ? shots.summary().check + ' of ' + shots.summary().total + ' pages worth a look' : (shots.summary().total === 1 ? 'The page looks right' : 'All ' + shots.summary().total + ' pages look right') }}
+    </pui-lib-badge>
+  </h2>
+  <p class="muted">The pod opens every page of your app before the migration and again after each step. <strong>Before</strong> is your original app;
+    <strong>After</strong> is how it looks now. Small differences are normal: buttons, inputs and cards now use the library design.
+    A page marked <strong>!</strong> is worth a look.</p>
+  @if (shots.tabs().length > 1) {
+    <pui-lib-tabs [customCss]="css" variant="pill" size="sm" [panel]="false" [tabs]="shots.tabs()" [activeTab]="shots.activeTab()" (tabChange)="shots.picked.set($event.id)"></pui-lib-tabs>
+  }
+  @if (shots.page(); as p) {
+    <h3 class="shot-route"><code>{{ p.route }}</code>
+      <pui-lib-badge size="sm" [dot]="true" [color]="p.now.verdict.color">{{ p.now.verdict.label }}</pui-lib-badge>
+      @if (p.now.percent !== undefined && p.now.verdict.level !== 'same') { <span class="muted">{{ p.now.percent }}% of the page differs</span> }
+    </h3>
+    <div class="shots">
+      @if (p.before) { <figure><figcaption>Before (original)</figcaption><img [src]="shots.url(p.before)" [alt]="'Before, ' + p.route" loading="lazy" (click)="shots.zoomed.set({ src: shots.url(p.before), title: 'Before: ' + p.name })"></figure> }
+      <figure><figcaption>After (now)</figcaption><img [src]="shots.url(p.now.image, p.now.key)" [alt]="'After, ' + p.route" loading="lazy" (click)="shots.zoomed.set({ src: shots.url(p.now.image, p.now.key), title: 'After: ' + p.name })"></figure>
+    </div>
+    @if (p.steps.length > 1) {
+      <details class="shot-history"><summary>How this page looked after each step ({{ p.steps.length }})</summary>
+        <table>
+          @for (st of p.steps; track st.key) {
+            <tr>
+              <th>{{ st.title }}</th>
+              <td><pui-lib-badge size="sm" [dot]="true" [color]="st.verdict.color">{{ st.verdict.label }}</pui-lib-badge></td>
+              <td><pui-lib-button variant="tertiary-outline" (buttonClick)="shots.zoomed.set({ src: shots.url(st.image, st.key), title: st.title + ': ' + p.name })">View</pui-lib-button></td>
+            </tr>
+          }
+        </table>
+      </details>
+    }
+  }
+</pui-lib-card>

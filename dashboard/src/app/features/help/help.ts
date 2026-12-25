@@ -1,6 +1,7 @@
 import { Component, input, output, signal } from '@angular/core';
 import { PuiTabsComponent, SidePanelComponent, TabItem } from '@solifi/platform-ui-lib';
-import { contentCss, helpCss } from './content-css';
+import { contentCss } from '../../shared/styles/content.css';
+import { helpCss } from './help.css';
 
 /** The Help panel: how the pod works, in short pages a user can read once and trust. */
 @Component({

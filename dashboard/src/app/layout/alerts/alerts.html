@@ -1,0 +1,4 @@
+<div class="alerts" aria-live="polite">
+  @if (feedback.error()) { <div class="alert alert-error" role="alert"><span>{{ feedback.error() }}</span><button type="button" aria-label="Dismiss" (click)="feedback.error.set('')">✕</button></div> }
+  @if (feedback.message()) { <div class="alert alert-info" role="status"><span>{{ feedback.message() }}</span><button type="button" aria-label="Dismiss" (click)="feedback.message.set('')">✕</button></div> }
+</div>

@@ -1,0 +1,15 @@
+@let g = run();
+<pui-lib-card [customCss]="css" class="card">
+  <div class="overall-head">
+    <strong class="percent">{{ generation.percent() }}%</strong>
+    <span>{{ g.status === 'running' ? 'Generating' : 'Generated' }} <code>{{ folderName(g.target) }}</code> · {{ g.tech }}@if (g.aiUsage; as u) { · AI agent: {{ u.calls }} calls, {{ u.billed | number }} tokens }</span>
+    <pui-lib-badge size="sm" [dot]="true" [color]="tone(g.status)">{{ g.status }}</pui-lib-badge>
+  </div>
+  <pui-lib-upload-progress [customCss]="generation.working() ? barBusyCss : barCss" label="UI generation" [progress]="generation.percent()"></pui-lib-upload-progress>
+  <div class="row">
+    <pui-lib-button variant="secondary" [disabled]="!generation.working() || feedback.sending()" (buttonClick)="generation.act('stop')">■ Stop</pui-lib-button>
+    <pui-lib-button variant="tertiary-outline" [disabled]="generation.working() || !generation.hasFiles() || g.status === 'undone' || feedback.sending()" (buttonClick)="generation.act('undo')">Undo everything it wrote</pui-lib-button>
+    <pui-lib-button variant="tertiary-outline" (buttonClick)="generation.openForm()">New UI generate</pui-lib-button>
+  </div>
+  @if (g.note) { <p><strong>{{ g.note }}</strong></p> }
+</pui-lib-card>

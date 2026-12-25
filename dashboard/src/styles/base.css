@@ -1,0 +1,8 @@
+/* Colours, and the frame of the page. */
+:root { --line: var(--pui-border-default); --muted: var(--pui-neutral-600); --bad: var(--pui-error-600); --bg: var(--pui-neutral-100); }
+* { box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
+app-root { display: flex; flex-direction: column; height: 100vh; }
+body { margin: 0; font: 14px/1.5 var(--pui-font-family); background: var(--bg); color: var(--pui-neutral-900); }
+.card { display: block; margin-bottom: 20px; }
+.muted { color: var(--muted); }

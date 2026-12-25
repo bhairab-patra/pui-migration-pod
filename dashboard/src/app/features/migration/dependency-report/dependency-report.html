@@ -1,0 +1,10 @@
+@let dep = report();
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Dependency report</h2>
+  @if (dep.note) { <p>{{ dep.note }}</p> }
+  <pui-lib-table [columns]="depColumns" [data]="depTable()"></pui-lib-table>
+  <details><summary>Vulnerability scan: {{ dep.audit.status }} ({{ dep.audit.findings?.length ?? 0 }} findings)</summary>
+    @if (dep.audit.reason) { <p>{{ dep.audit.reason }}</p> }
+    <table>@for (f of dep.audit.findings ?? []; track f.package) { <tr><td>{{ f.severity }}</td><td>{{ f.package }}</td><td>{{ f.suggestion }}</td></tr> }</table>
+  </details>
+</pui-lib-card>

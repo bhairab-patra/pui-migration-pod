@@ -1,0 +1,9 @@
+/* Messages float at the top right: they never push the page down. */
+.alerts { position: fixed; top: 16px; right: 16px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+.alert { pointer-events: auto; display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 8px; border: 1px solid; box-shadow: 0 6px 20px rgba(0,0,0,.14); font-size: 14px; line-height: 1.4; animation: alert-in .18s ease; }
+.alert span { flex: 1; white-space: pre-wrap; word-break: break-word; }
+.alert button { all: unset; cursor: pointer; padding: 0 4px; opacity: .7; }
+.alert button:hover { opacity: 1; }
+.alert-info { background: #eaf4f4; border-color: #9fbebf; color: #0b3d3f; }
+.alert-error { background: #fdecec; border-color: #e5a0a0; color: #7a1d1d; }
+@keyframes alert-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }

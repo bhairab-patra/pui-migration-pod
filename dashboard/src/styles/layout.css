@@ -1,0 +1,20 @@
+/* The library header on top, the run list on the left, the work area on the right. */
+pui-lib-header { display: block; flex: none; z-index: 10; }
+.header-actions { display: flex; gap: 16px; align-items: center; }
+/* Header and run list stay put; only the work area in the middle scrolls. */
+.layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; padding: 0 24px; width: 100%; max-width: 1600px; margin: 0 auto; }
+nav > .nav-tabs { margin-bottom: 16px; }
+nav { display: flex; flex-direction: column; overflow-y: auto; padding: 24px 0; min-height: 0; }
+main { min-width: 0; min-height: 0; overflow-y: auto; padding: 24px 0; }
+@media (max-width: 800px) { .layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); gap: 0; padding: 0 16px; } nav { max-height: 32vh; padding: 12px 4px; } main { padding: 12px 4px; } }
+.banner { flex: none; display: block; margin: 0; border-radius: 0; }
+/* First start, no runs yet: the two cards sit side by side at one height. */
+.layout.start { flex: none; align-content: start; }
+.layout.start nav, .layout.start main { overflow: visible; }
+.layout.start nav pui-lib-card { flex: 1; }
+.layout.start main .card { height: 100%; margin-bottom: 0; }
+/* Scrolling works with the wheel, touch and keys, but no scrollbar is drawn. */
+/* The first load: the spinner sits in the middle of the whole page, under the header. */
+.loading { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: var(--bg); }
+nav, main { scrollbar-width: none; -ms-overflow-style: none; }
+nav::-webkit-scrollbar, main::-webkit-scrollbar { display: none; }

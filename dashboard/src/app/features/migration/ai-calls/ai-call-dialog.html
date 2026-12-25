@@ -1,0 +1,10 @@
+<pui-lib-modal [customCss]="css" [open]="!!aiCalls.opened()" [title]="aiCalls.opened() ? 'AI call ' + aiCalls.opened()!.call.n + ': ' + aiCalls.opened()!.call.purpose : ''" size="lg" (closed)="aiCalls.opened.set(null)">
+  @if (aiCalls.opened(); as a) {
+    <p class="muted">{{ a.call.where }} · {{ shortModel(a.call.model) }} · effort {{ a.call.effort }} · prompt version {{ a.call.prompts }} · {{ a.call.files.join(', ') }}</p>
+    @if (a.call.why || a.call.reason) { <p class="error">{{ a.call.why || a.call.reason }}</p> }
+    <h3>Answer</h3>
+    <pre class="ai-text">{{ a.answer || 'No answer came back.' }}</pre>
+    <h3>Prompt</h3>
+    <pre class="ai-text">{{ a.prompt }}</pre>
+  }
+</pui-lib-modal>

@@ -1,0 +1,38 @@
+@let d = run();
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Progress <pui-lib-badge size="sm" [dot]="true" [color]="tone(d.state.status)">{{ d.state.status }}</pui-lib-badge></h2>
+  <table>
+    @for (r of view.rows(); track r.key) {
+      <tr [class.child]="r.level === 1" [class.off]="r.status === 'disabled'">
+        <th [style.padding-left.px]="r.level ? 28 : 0">{{ r.title }}</th>
+        <td><pui-lib-badge size="sm" [dot]="true" [color]="tone(r.status)">{{ r.status }}</pui-lib-badge></td>
+        <td>{{ r.summary }}</td>
+        <td>
+          @if (r.status === 'committed' && (d.state.status === 'completed' || d.state.status === 'stopped')) { <pui-lib-button variant="tertiary-outline" (buttonClick)="migration.act('rollback', { step: r.key })">Roll back</pui-lib-button> }
+          @if (d.state.flow === 2 && ['skipped', 'rejected', 'rolled_back', 'reverted'].includes(r.status) && ['completed', 'stopped', 'failed', 'interrupted'].includes(d.state.status)) { <pui-lib-button variant="tertiary-outline" (buttonClick)="migration.act('redo', { step: r.key })">Run again</pui-lib-button> }
+          @if (d.state.flow === 2 && !d.state.allowAi && app.env()?.ai?.available && r.status === 'skipped' && needsAi(r.summary) && ['completed', 'stopped', 'failed', 'interrupted'].includes(d.state.status)) { <pui-lib-button (buttonClick)="migration.act('redo', { step: r.key, allowAi: true })">Turn on the AI agent and run again</pui-lib-button> }
+        </td>
+      </tr>
+    }
+  </table>
+  @if (d.state.flow !== 2) {
+    <p class="error">This run was made by an older version of the pod and cannot go on. Click <strong>New migration</strong>: it now migrates one component at a time, under "Add the UI library".</p>
+  }
+  @if (d.state.status === 'running') {
+    <p class="muted">{{ d.state.paused ? 'Paused. It stops before the next command; a command that is already running finishes first.' : 'Working… this page updates by itself.' }}</p>
+    @if (view.skippable()) {
+      <div class="row"><pui-lib-button variant="secondary" (buttonClick)="migration.act('skip')">Skip this step</pui-lib-button></div>
+    }
+    <p class="muted">Skip drops the step that is running and goes on with the next one (skipping an Angular upgrade installs the library on your current Angular; skipping the library ends the run, since nothing can follow). Stop (at the top) ends everything for now; press Start to go on later. Both undo the unfinished step. Steps you approved stay.</p>
+  }
+  @if (d.state.error) { <p class="error">{{ d.state.error }}</p> }
+  @if (d.state.status === 'failed' || d.state.status === 'interrupted') {
+    <div class="row">
+      @if (view.failedUpgrade()) { <pui-lib-button variant="secondary" (buttonClick)="migration.act('skip')">Skip this upgrade and go on</pui-lib-button> }
+    </div>
+    @if (d.state.status === 'failed' && !view.failedUpgrade()) {
+      <p class="muted">This step cannot be skipped: every later step needs it. Read the error above, fix the cause, then retry.</p>
+    }
+  }
+  <app-folder-result [run]="d"></app-folder-result>
+</pui-lib-card>

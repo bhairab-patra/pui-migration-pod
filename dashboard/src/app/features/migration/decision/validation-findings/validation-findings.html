@@ -1,0 +1,17 @@
+@let par = parity();
+@if (par.findings?.length || par.restored?.length || par.unverified?.length || par.proved?.length || par.preserved?.length) {
+  <details [open]="par.findings?.length || par.restored?.length">
+    <summary><strong>Validation agent:</strong> {{ (par.proved?.length || 0) + (par.preserved?.length || 0) }} behaviours proved to survive,
+      {{ par.findings.length }} to look at@if (par.restored?.length) {, {{ par.restored.length }} files put back as they were}</summary>
+    @if (par.restored?.length) {
+      <p class="warn">The library has no equivalent for something these files did, so they were left as they were: <code>{{ par.restored.join(', ') }}</code></p>
+    }
+    @if (par.findings.length) {
+      <table>@for (f of par.findings; track $index) { <tr><td>@if (f.severity === 'fail') { <pui-lib-badge size="sm" [dot]="true" color="danger">lost</pui-lib-badge> } @else { <pui-lib-badge size="sm" [dot]="true" color="warning">check</pui-lib-badge> }</td><td><code>{{ f.unit }}</code></td><td>{{ f.what }}@if (f.fix) { <br><span class="muted">Fix: {{ f.fix }}</span> }</td></tr> }</table>
+    }
+    @for (u of par.unverified ?? []; track $index) { <p class="muted">Not tried: {{ u }}</p> }
+    @if (par.proved?.length) {
+      <details><summary>Proved to still work ({{ par.proved.length }})</summary>@for (x of par.proved; track $index) { <p class="muted">{{ x }}</p> }</details>
+    }
+  </details>
+}

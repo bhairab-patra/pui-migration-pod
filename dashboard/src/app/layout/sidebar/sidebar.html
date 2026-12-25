@@ -1,0 +1,6 @@
+<nav aria-label="Runs">
+  @if (showGenerate) {
+    <pui-lib-tabs [customCss]="css" class="nav-tabs" variant="pill" size="sm" [panel]="false" [tabs]="navTabs()" [activeTab]="app.mode()" (tabChange)="setMode($event.id)"></pui-lib-tabs>
+  }
+  @if (app.mode() === 'migrate') { <app-migration-list></app-migration-list> } @else { <app-generation-list></app-generation-list> }
+</nav>

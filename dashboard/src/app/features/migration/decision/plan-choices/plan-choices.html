@@ -1,0 +1,11 @@
+@let g = gate();
+@if (g.note) { <p><strong>{{ g.note }}</strong></p> }
+@if (g.steps?.length) {
+  <p><strong>What will happen, in this order:</strong></p>
+  <ol>@for (s of g.steps; track $index) { <li>{{ s }}</li> }</ol>
+}
+@if (g.hops.length) { <p>First, Angular is upgraded one version at a time to {{ g.hops.join(', then ') }}. You review each hop.</p> }
+@for (o of g.options; track o.type) {
+  <div class="row"><pui-lib-checkbox [label]="o.label || o.type + ' (' + o.count + ' uses)'" [checked]="migration.selected().includes(o.type)" (checkedChange)="migration.toggle(o.type, $event)"></pui-lib-checkbox></div>
+}
+<p class="muted">Next: {{ g.next }}</p>

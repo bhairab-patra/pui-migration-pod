@@ -1,0 +1,26 @@
+<pui-lib-card [customCss]="migration.runs().length ? css : formCss" class="card">
+  <h2>New migration</h2>
+  <p class="muted">The pod tests every change on its own copy first. Each change you approve is then written straight into your folder. No git branch is created and nothing is pushed.</p>
+  @if (app.env() && !app.env().catalog) { <p class="error">The UI library is not indexed yet. See README.md, section Setup.</p> }
+  <div class="grid">
+    <div class="pick">
+      <pui-lib-input label="Application folder or git URL" placeholder="C:\path\to\your-app" [required]="true" [value]="migration.form().source" (valueChange)="migration.setField('source', $event)"></pui-lib-input>
+      <pui-lib-button variant="secondary" (buttonClick)="migration.browse()">Browse…</pui-lib-button>
+    </div>
+    <pui-lib-input label="Git branch (optional, git URLs only)" placeholder="current branch" [value]="migration.form().branch" (valueChange)="migration.setField('branch', $event)"></pui-lib-input>
+    <pui-lib-input label="UI folder (optional)" placeholder="found automatically" [value]="migration.form().appDir" (valueChange)="migration.setField('appDir', $event)"></pui-lib-input>
+  </div>
+  <div class="options">
+    <pui-lib-tooltip text="Sends your package names to the npm registry to look for known vulnerabilities." position="right">
+      <pui-lib-checkbox label="Scan for vulnerabilities" [checked]="migration.form().audit" (checkedChange)="migration.setField('audit', $event)"></pui-lib-checkbox>
+    </pui-lib-tooltip>
+    <pui-lib-tooltip text="Sends template and component code to the Claude API so it can convert what the rules cannot." position="right">
+      <pui-lib-checkbox label="Allow the AI agent" [checked]="migration.form().allowAi" [disabled]="!app.env()?.ai.available" (checkedChange)="migration.setField('allowAi', $event)"></pui-lib-checkbox>
+    </pui-lib-tooltip>
+  </div>
+  @if (app.env() && !app.env().ai.available) { <p class="muted">AI agent is off: {{ app.env().ai.detail }}. Rule-based migration still works.</p> }
+  <div class="row">
+    <pui-lib-button [loading]="migration.starting()" [disabled]="!migration.form().source || feedback.sending()" (buttonClick)="migration.start()">Start</pui-lib-button>
+    @if (migration.runs().length) { <pui-lib-button variant="tertiary-outline" (buttonClick)="migration.creating.set(false)">Cancel</pui-lib-button> }
+  </div>
+</pui-lib-card>

@@ -1,0 +1,37 @@
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Generate a new UI</h2>
+  <p class="muted">Describe the screen you want. The pod writes it with platform UI library components and attaches the library to your project. If the folder already holds a project, the screen is added to it. If not, a new project is created.</p>
+
+  <div class="grid three">
+    <div class="pick">
+      <pui-lib-input label="Folder location" placeholder="C:\projects" [required]="true" [value]="generation.form().folder" (valueChange)="generation.setField('folder', $event)"></pui-lib-input>
+      <pui-lib-button variant="secondary" (buttonClick)="generation.browse()">Browse…</pui-lib-button>
+    </div>
+    <pui-lib-select label="Technology" [options]="techOptions" [value]="generation.form().tech" [required]="true" (valueChange)="generation.setField('tech', $any($event))"></pui-lib-select>
+    <pui-lib-input label="Project name" placeholder="my-new-app" [value]="generation.form().name" (valueChange)="generation.setField('name', $event)"></pui-lib-input>
+  </div>
+
+  @if (generation.plan(); as p) {
+    <div class="plan" [class.bad]="!p.ok">
+      <pui-lib-badge size="sm" [dot]="true" [color]="!p.ok ? 'danger' : p.exists ? 'success' : 'info'">{{ !p.ok ? 'Check the folder' : p.exists ? 'Existing project' : 'New project' }}</pui-lib-badge>
+      <span>{{ p.message }}</span>
+    </div>
+  }
+
+  <div class="stack">
+    <pui-lib-textarea label="What do you want? Describe the UI and your acceptance criteria" [required]="true" [rows]="12" [value]="generation.form().prompt" (valueChange)="generation.setField('prompt', $event)"
+      hint="One box for everything: what the screen shows and does, and how you will accept it. The pod checks its work against it and tells you where each point is met."
+      placeholder="An orders screen with a search box and a table of orders (number, customer, status, total) that can be sorted, and an Add order button that opens a form dialog.&#10;&#10;Acceptance criteria:&#10;- Every column can be sorted&#10;- An empty state shows when there are no orders&#10;- The form validates the customer name"></pui-lib-textarea>
+    <app-picture-attach [pictures]="generation.formImages"></app-picture-attach>
+  </div>
+
+  @if (app.env() && !app.env().ai.available) {
+    <p class="error">The AI agent is needed to write the UI, and it is not ready: {{ app.env().ai.detail }}</p>
+  }
+  <p class="muted">The platform UI library is attached to the project by default. Your request, any screenshots and the project's main files are sent to the AI provider. Every file the pod writes is listed, and one click undoes all of it.</p>
+
+  <div class="row">
+    <pui-lib-button [loading]="feedback.sending()" [disabled]="!generation.form().folder || generation.form().prompt.trim().length < 10 || !app.env()?.ai?.available || (generation.plan() && !generation.plan().ok)" (buttonClick)="generation.generate()">Generate UI</pui-lib-button>
+    @if (generation.list().length) { <pui-lib-button variant="tertiary-outline" (buttonClick)="generation.creating.set(false); generation.current() || generation.open(generation.list()[0].runId)">Cancel</pui-lib-button> }
+  </div>
+</pui-lib-card>

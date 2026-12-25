@@ -1,0 +1,10 @@
+<pui-lib-card [customCss]="css" class="card" [accent]="true">
+  <h2>Change this UI</h2>
+  <p class="muted">Same project, same task: add, change or remove any UI or functionality. Nothing needs to be selected again.</p>
+  <pui-lib-textarea label="What should change?" [rows]="5" [value]="generation.followText()" (valueChange)="generation.followText.set($any($event))"
+    placeholder="Remove the search box. Add a Status filter above the table. The Add order button should be disabled until the customer name is filled in."></pui-lib-textarea>
+  <app-picture-attach [pictures]="generation.followImages"></app-picture-attach>
+  <div class="row">
+    <pui-lib-button [loading]="feedback.sending()" [disabled]="generation.followText().trim().length < 5 || !app.env()?.ai?.available" (buttonClick)="generation.sendFollow()">Apply this change</pui-lib-button>
+  </div>
+</pui-lib-card>

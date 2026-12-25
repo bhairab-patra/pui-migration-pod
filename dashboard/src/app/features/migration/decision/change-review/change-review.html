@@ -1,0 +1,39 @@
+@let c = change();
+@let d = run();
+@if (!c.verification.ok) {
+  <p class="error">{{ c.verification.buildError || c.verification.newConsoleErrors.join('\n') }}</p>
+} @else {
+  <p><pui-lib-badge size="sm" [dot]="true" color="success">build and checks passed</pui-lib-badge> @if (c.verification.note) { <span class="muted">{{ c.verification.note }}</span> }</p>
+}
+@if (c.verification.parity; as par) { <app-validation-findings [parity]="par"></app-validation-findings> }
+@if (c.warnings?.length) {
+  <div class="warn"><strong>Security check: the new code contains {{ c.warnings.length }} thing(s) worth a look before you approve.</strong>
+    <table>@for (w of c.warnings; track $index) { <tr><td><code>{{ w.file }}</code></td><td>{{ w.what }}</td><td><code>{{ w.line }}</code></td></tr> }</table>
+  </div>
+}
+@if (c.details.replaced) {
+  <p><strong>{{ c.details.converted ?? c.details.replaced.length }}</strong> elements replaced, <strong>{{ c.details.skipped.length }}</strong> left unchanged.</p>
+  <details><summary>Left unchanged, and why</summary>
+    <table>@for (s of c.details.skipped; track $index) { <tr><td><code>{{ s.file }}:{{ s.line }}</code></td><td>{{ s.reason }}</td></tr> }</table>
+  </details>
+  <details><summary>Things to check by eye</summary>
+    <table>@for (r of c.details.replaced; track $index) { @for (w of r.warnings; track $index) { <tr><td><code>{{ r.file }}:{{ r.line }}</code></td><td>{{ w }}</td></tr> } }</table>
+  </details>
+  @for (n of c.details.aiNotes ?? []; track $index) { <p>AI: {{ n }}</p> }
+}
+@if (c.verification.pages.length) {
+  <details><summary>Screenshots before and after ({{ c.verification.pages.length }} pages)</summary>
+    @for (p of c.verification.pages; track p.route) {
+      <p><code>{{ p.route }}</code> @if (p.changedPercent !== undefined) { <span class="muted">{{ p.changedPercent }}% of pixels changed</span> } @if (p.blank) { <pui-lib-badge size="sm" [dot]="true" color="warning">blank page</pui-lib-badge> }</p>
+      <div class="shots">
+        @if (p.before) { <img [src]="'/api/runs/' + d.state.runId + '/shots/' + p.before" [alt]="'Before, ' + p.route" loading="lazy"> }
+        <img [src]="'/api/runs/' + d.state.runId + '/shots/' + c.key + '/' + p.image" [alt]="'After, ' + p.route" loading="lazy">
+      </div>
+    }
+  </details>
+}
+@if (c.diff) {
+  <details open><summary>Code changes</summary>
+    <pre>@for (l of diffLines(c.diff); track $index) {<span [class]="l.kind">{{ l.text + '\n' }}</span>}</pre>
+  </details>
+}

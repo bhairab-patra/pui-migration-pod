@@ -1,0 +1,24 @@
+@let g = gate();
+@let d = run();
+<pui-lib-card [customCss]="css" class="card gate" [accent]="true" aria-live="polite">
+  <h2>Your decision: {{ g.title }}</h2>
+
+  @if (g.kind === 'confirm_stack' && d.profile; as p) {
+    <p><strong>{{ p.framework }} {{ p.installedVersion || p.declaredVersion }}</strong> in folder <code>{{ p.appDir }}</code></p>
+    @if (p.agent) { <p class="muted">The <strong>{{ p.agent }}</strong> will handle this app.</p> }
+  }
+
+  @if (g.kind === 'plan') { <app-plan-choices [gate]="g"></app-plan-choices> }
+
+  @if (view.change(); as c) { <app-change-review [change]="c" [run]="d"></app-change-review> }
+
+  <div class="row">
+    @if (g.kind !== 'plan' || g.canMigrate) {
+      <pui-lib-button [loading]="feedback.sending()" (buttonClick)="migration.decide(true)">{{ g.kind === 'review' ? 'Approve and apply to my folder' : 'Approve and continue' }}</pui-lib-button>
+    }
+    @if (g.kind === 'review' && g.step?.startsWith('migrate-')) {
+      <pui-lib-button variant="secondary" [disabled]="feedback.sending()" (buttonClick)="migration.decide(true, true)">Approve this and all remaining components</pui-lib-button>
+    }
+    <pui-lib-button variant="secondary" [disabled]="feedback.sending()" (buttonClick)="migration.decide(false)">{{ g.kind === 'review' ? 'Reject this change' : g.kind === 'plan' && !g.canMigrate ? 'Finish' : 'Stop here' }}</pui-lib-button>
+  </div>
+</pui-lib-card>

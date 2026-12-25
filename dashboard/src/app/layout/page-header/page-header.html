@@ -1,0 +1,9 @@
+<pui-lib-header [customCss]="css" appTitle="Platform UI Pod" [appSubtitle]="app.env()?.catalog ? app.env().catalog.library + ' ' + app.env().catalog.version + ' · ' + app.env().catalog.components + ' components' : ''" [defaultLogo]="true" [showUser]="false" [showSearch]="false" [showHelp]="true" (helpClick)="app.help.set(true)">
+  <div actions class="header-actions">
+    @if (app.env()) { <pui-lib-badge size="sm" [dot]="true" [color]="app.env()?.ai.available ? 'success' : app.env()?.ai.detail ? 'danger' : 'info'" [attr.title]="app.env()?.ai.detail">AI agent: {{ app.env()?.ai.available ? 'ready' : 'not ready' }}</pui-lib-badge> }
+    @if (app.loaded()) {
+      @if (showGenerate) { <pui-lib-button variant="secondary" (buttonClick)="generation.openForm()">New UI generate</pui-lib-button> }
+      <pui-lib-button (buttonClick)="migration.openForm()">New migration</pui-lib-button>
+    }
+  </div>
+</pui-lib-header>

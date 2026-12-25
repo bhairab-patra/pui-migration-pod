@@ -1,0 +1,14 @@
+@if (migration.creating()) {
+  <app-new-migration-form></app-new-migration-form>
+} @else if (migration.data(); as run) {
+  <app-run-progress [run]="run"></app-run-progress>
+  @if (view.gate(); as gate) { <app-decision [gate]="gate" [run]="run"></app-decision> }
+  <app-step-list [run]="run"></app-step-list>
+  @if (shots.pages().length) { <app-screenshots></app-screenshots> }
+  @if (run.state.aiUsage) { <app-ai-calls [run]="run"></app-ai-calls> }
+  @if (log.text()) { <app-live-log [runId]="run.state.runId" [command]="run.state.status === 'running' ? log.command() : ''"></app-live-log> }
+  @if (run.dependencies; as report) { <app-dependency-report [report]="report"></app-dependency-report> }
+  @if (run.state.coverage; as coverage) { <app-file-status [coverage]="coverage"></app-file-status> }
+  @if (run.manifest; as manifest) { <app-component-inventory [manifest]="manifest"></app-component-inventory> }
+  <app-audit-log [entries]="run.audit"></app-audit-log>
+}

@@ -1,0 +1,22 @@
+@let g = run();
+@let r = g.result;
+@if (r.created?.length || r.modified?.length) {
+  <pui-lib-card [customCss]="css" class="card">
+    <h2>What was written <pui-lib-badge size="sm" [dot]="true" color="success">{{ r.created.length }} new · {{ r.modified.length }} changed</pui-lib-badge></h2>
+    <p class="muted">In <code>{{ g.target }}</code></p>
+    @if (r.created.length) { <p><strong>New files</strong></p><ul class="left">@for (f of r.created; track f) { <li><code>{{ f }}</code></li> }</ul> }
+    @if (r.modified.length) { <p><strong>Changed files</strong> <span class="muted">(the original was kept, so Undo can put it back)</span></p><ul class="left">@for (f of r.modified; track f) { <li><code>{{ f }}</code></li> }</ul> }
+    @if (r.run && g.status === 'completed') {
+      <h3 class="shot-route">Run it</h3>
+      <pre class="log">cd "{{ g.target }}"
+{{ r.run }}</pre>
+    }
+  </pui-lib-card>
+}
+@if (r.notes?.length) {
+  <pui-lib-card [customCss]="css" class="card">
+    <h2>Acceptance criteria and notes</h2>
+    <ul class="left">@for (n of r.notes; track $index) { <li>{{ n }}</li> }</ul>
+    <p class="muted">Review the screen yourself: open it, click through it, and compare it with each criterion.</p>
+  </pui-lib-card>
+}

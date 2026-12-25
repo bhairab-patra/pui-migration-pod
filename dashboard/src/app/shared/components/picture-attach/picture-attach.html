@@ -1,0 +1,11 @@
+<div class="attach">
+  <pui-lib-file-button [customCss]="css" label="Attach screenshots (optional)" accept="image/*" [multiple]="true" fileTypesLabel="PNG, JPG, WebP, GIF · up to 4 · 4 MB each" (fileSelected)="attach($event)"></pui-lib-file-button>
+  @if (pictures()().length) {
+    <div class="thumbs">
+      @for (p of pictures()(); track $index) {
+        <figure><img [src]="p.data" [alt]="p.name"><figcaption>{{ p.name }}</figcaption>
+          <pui-lib-button size="sm" variant="tertiary-outline" [attr.aria-label]="'Remove ' + p.name" (buttonClick)="remove($index)">Remove</pui-lib-button></figure>
+      }
+    </div>
+  }
+</div>

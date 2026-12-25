@@ -1,0 +1,30 @@
+@let cov = coverage();
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Migration status by file <pui-lib-badge size="sm" [dot]="true" color="success">{{ cov.percent }}% on the library</pui-lib-badge></h2>
+  <pui-lib-upload-progress [customCss]="view.working() ? barBusyCss : barCss" label="Elements on the library" [progress]="cov.percent"></pui-lib-upload-progress>
+  <p class="muted">{{ cov.done }} of {{ cov.total }} elements are library components, {{ cov.total - cov.done }} are not yet. Counted from the code after every approved step.</p>
+  <table>
+    <tr><th>File</th><th class="tight">Status</th><th class="tight">Migrated</th><th class="todo">Still to do</th></tr>
+    @for (f of view.files(); track f.file) {
+      <tr>
+        <td><code>{{ f.file }}</code></td>
+        <td><pui-lib-badge size="sm" [dot]="true" [color]="tone(f.tone)">{{ f.label }}</pui-lib-badge></td>
+        <td class="tight">{{ f.done }} of {{ f.done + f.pending }}</td>
+        <td>
+          @if (f.items.length) {
+            <details><summary>{{ f.pending }} {{ f.status === 'kept' ? 'kept, see why' : 'left' }}</summary>
+              @if (view.canRetry()) { <pui-lib-button variant="tertiary-outline" [disabled]="feedback.sending()" (buttonClick)="migration.act('remaining', { files: [f.file] })">Try again</pui-lib-button> }
+              <ul class="left">@for (i of f.items; track i.element) { <li>{{ i.count }} × <strong>{{ i.element }}</strong> → {{ i.replacement }}<br><span class="muted">line {{ i.lines.join(', ') }} · {{ i.reason || 'not migrated yet' }}</span></li> }</ul>
+            </details>
+          }
+        </td>
+      </tr>
+    }
+  </table>
+  @if (cov.unsupported?.length) {
+    <details><summary>No library equivalent: {{ cov.unsupported.length }} kind(s), left as they are and not counted above</summary>
+      <ul class="left">@for (u of cov.unsupported; track u.element) { <li>{{ u.count }} × <strong>{{ u.element }}</strong><br><span class="muted">{{ u.files.join(', ') }}</span></li> }</ul>
+    </details>
+  }
+  <p class="muted">Press Start at the top to finish what is left in this run: migrated elements are never redone, and an unchanged file the AI agent already reviewed is not sent to it again. New or edited files are picked up.</p>
+</pui-lib-card>

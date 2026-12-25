@@ -1,0 +1,37 @@
+@let d = run();
+<pui-lib-card [customCss]="css" class="card">
+  <h2>AI calls <pui-lib-badge size="sm" [dot]="true" color="info">{{ d.state.aiUsage.calls }}</pui-lib-badge></h2>
+  <p class="muted">Every question sent to the AI model, and what became of its answer. <strong>Passed the checks</strong> means the app built and
+    nothing was lost with that answer. The tokens of calls that failed bought nothing, so those are the ones to look at.</p>
+  @if (!migration.ai().calls.length) {
+    <p class="muted">This run was made before the pod kept a record of each call. New calls are listed here.</p>
+  } @else {
+    <table>
+      <tr><th>Model</th><th class="tight">Calls</th><th class="tight">Passed</th><th class="tight">Did not help</th><th class="tight">Tokens in / out</th><th class="tight">Time</th><th class="tight">Cost</th></tr>
+      @for (m of migration.ai().models; track m.model) {
+        <tr>
+          <td><code>{{ shortModel(m.model) }}</code></td><td class="tight">{{ m.calls }}</td><td class="tight">{{ m.passed }}</td><td class="tight">{{ m.wasted }}</td>
+          <td class="tight">{{ m.input | number }} / {{ m.output | number }}@if (m.cached) { <span class="muted"> + {{ m.cached | number }} cached</span> }</td>
+          <td class="tight">{{ m.seconds | number: '1.0-0' }} s</td>
+          <td class="tight">@if (m.cost !== null) { about ${{ m.cost | number: '1.2-2' }} } @else { <span class="muted">not known</span> }</td>
+        </tr>
+      }
+    </table>
+    <details>
+      <summary>Each call ({{ migration.ai().calls.length }})</summary>
+      <pui-lib-checkbox label="Only calls that did not help" [checked]="aiCalls.onlyUnhelpful()" (checkedChange)="aiCalls.onlyUnhelpful.set($event)"></pui-lib-checkbox>
+      <table>
+        <tr><th class="tight">#</th><th>What was asked</th><th class="tight">Result</th><th class="tight">Tokens in / out</th><th class="tight"></th></tr>
+        @for (c of aiCalls.rows(); track c.n) {
+          <tr>
+            <td class="tight">{{ c.n }}</td>
+            <td>{{ c.purpose }}<br><span class="muted">{{ c.where }}@if (c.why || c.reason) { · {{ (c.why || c.reason).slice(0, 160) }} }</span></td>
+            <td class="tight"><pui-lib-badge size="sm" [dot]="true" [color]="c.result.color">{{ c.result.label }}</pui-lib-badge></td>
+            <td class="tight">@if (c.tokens; as t) { {{ t.input + t.written | number }} / {{ t.output | number }} }@if (c.seconds !== undefined) { <br><span class="muted">{{ c.seconds }} s</span> }</td>
+            <td class="tight"><pui-lib-button variant="tertiary-outline" (buttonClick)="aiCalls.open(c)">View</pui-lib-button></td>
+          </tr>
+        } @empty { <tr><td colspan="5" class="muted">None. Every answer was used.</td></tr> }
+      </table>
+    </details>
+  }
+</pui-lib-card>

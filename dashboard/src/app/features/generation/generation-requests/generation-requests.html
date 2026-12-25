@@ -1,0 +1,11 @@
+@let g = run();
+<pui-lib-card [customCss]="css" class="card">
+  <h2>Requests in this task <pui-lib-badge size="sm" [dot]="true" color="info">{{ (g.requests || []).length }}</pui-lib-badge></h2>
+  @for (r of g.requests || []; track r.n) {
+    <p><strong>{{ r.n === 1 ? 'First request' : 'Change ' + (r.n - 1) }}</strong></p>
+    <pre class="log">{{ r.text }}</pre>
+    @if (r.images?.length) {
+      <div class="thumbs">@for (i of r.images; track i) { <figure><img [src]="'/api/generations/' + g.runId + '/pictures/' + i" [alt]="'Screenshot ' + i"></figure> }</div>
+    }
+  }
+</pui-lib-card>

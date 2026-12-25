@@ -1,0 +1,3 @@
+<pui-lib-modal [open]="!!shots.zoomed()" [title]="shots.zoomed()?.title ?? ''" size="lg" (closed)="shots.zoomed.set(null)">
+  @if (shots.zoomed(); as z) { <img [src]="z.src" [alt]="z.title" style="width: 100%; display: block;"> }
+</pui-lib-modal>

@@ -1,0 +1,39 @@
+@let d = run();
+@if (!view.changed() && (d.state.status === 'completed' || d.state.status === 'stopped')) {
+  <p><strong>Nothing was changed in your folder.</strong></p>
+}
+@if (view.changed() && d.state.local; as l) {
+  <div class="row">
+    <div>
+      <p><strong>Your folder was updated:</strong> {{ l.written }} files written, {{ l.removed }} removed in {{ l.folder }}</p>
+      @if (l.written || l.removed) {
+        <p class="muted">Folder: <code>{{ l.appDir }}</code></p>
+      }
+      @if (l.check; as c) {
+        @if (c.ok) {
+          <p><strong>Checked in your folder:</strong> packages installed and the app builds. You can start it now.</p>
+        } @else {
+          <p class="error"><strong>Your folder does not build yet.</strong> The pod installed the packages and ran the build; this is what it said:</p>
+          <pre class="log">{{ c.error }}</pre>
+        }
+      } @else if (d.state.status === 'completed' || d.state.status === 'stopped') {
+        <p class="muted">Your folder has not been checked yet.</p>
+      }
+      @if (d.state.checking) {
+        <p class="muted">Checking your folder: installing packages and building. This takes a few minutes; the live output below shows each step.</p>
+      } @else if (d.state.status === 'completed' || d.state.status === 'stopped' || d.state.status === 'failed') {
+        <pui-lib-button variant="secondary" (buttonClick)="migration.act('check')">Check my folder again</pui-lib-button>
+      }
+      @if (l.conflicts.length) {
+        <p class="error">Not written, because you changed them after the run began: {{ l.conflicts.join(', ') }}. Use the patch below for these.</p>
+      }
+    </div>
+  </div>
+}
+@if (d.hasPatch && (d.state.status === 'completed' || d.state.status === 'stopped')) {
+  <div class="row"><a [href]="'/api/runs/' + d.state.runId + '/patch'">Download all changes (patch)</a></div>
+  @if (d.state.validation) {
+    <div class="row"><a [href]="'/api/runs/' + d.state.runId + '/validation'">Validation report</a>
+      <span class="muted">{{ d.state.validation.proved }} behaviours proved, {{ d.state.validation.warn }} to check, {{ d.state.validation.fail }} lost, {{ d.state.validation.restored }} files kept as before, {{ d.state.validation.unverified }} not tried</span></div>
+  }
+}
